@@ -1,0 +1,1 @@
+# Amanda-Android-Scraft-Mobile
