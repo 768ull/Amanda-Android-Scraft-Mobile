@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: amandi-android-release
@@ -126,12 +126,55 @@ jobs:
           test -s "${SIGNED_APK}.idsig"
           echo "APK signature verification complete; V4 idsig is present."
 
-      - name: Upload installable APK and V4 signature
+      - name: Prepare built games and APK as separate release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="output/release-assets"
+          mkdir -p "$RELEASE_DIR"
+          cp "app/src/main/assets/games/tape1.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-1-DEMO-1.7.html"
+          cp "app/src/main/assets/games/tape2.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-2.html"
+          cp "app/src/main/assets/games/tape3.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-3.html"
+          cp "output/Amandi-Android-v1.0.1.apk" "$RELEASE_DIR/APK-ANDROID__Amandi-v1.0.1.apk"
+          cp "output/Amandi-Android-v1.0.1.apk.idsig" "$RELEASE_DIR/ASSINATURA-V4__Amandi-v1.0.1.apk.idsig"
+          for file in "$RELEASE_DIR"/*; do
+            test -s "$file"
+            echo "Prepared built release file: $file ($(stat -c%s "$file") bytes)"
+          done
+
+      - name: Upload built games and APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Amandi-Android-v1.0.1
-          path: |
-            output/Amandi-Android-v1.0.1.apk
-            output/Amandi-Android-v1.0.1.apk.idsig
+          name: Amandi-Jogos-Construidos-Android-v1.0.1
+          path: output/release-assets/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish built games in a separate GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.1
+          name: Amandi Android v1.0.1 — Jogos Construídos
+          target_commitish: main
+          draft: false
+          prerelease: true
+          make_latest: false
+          generate_release_notes: false
+          body: |
+            ## JOGOS CONSTRUÍDOS
+
+            Esta versão contém os três jogos exportados e empacotados para distribuição, cada um em seu próprio arquivo HTML, além do APK Android assinado.
+
+            - JOGO-CONSTRUIDO__TAPE-1-DEMO-1.7.html
+            - JOGO-CONSTRUIDO__TAPE-2.html
+            - JOGO-CONSTRUIDO__TAPE-3.html
+            - APK-ANDROID__Amandi-v1.0.1.apk
+            - ASSINATURA-V4__Amandi-v1.0.1.apk.idsig
+
+            ## ARQUIVOS ORIGINAIS
+
+            Os três projetos .sb3 enviados como base permanecem separados e sem substituição na versão Amanda — Arquivos Originais (https://github.com/768ull/Amanda-Android-Scraft-Mobile/releases/tag/Amanda) e no repositório. Eles não são misturados com os jogos construídos desta versão.
+          files: |
+            output/release-assets/*
+          fail_on_unmatched_files: true
+          overwrite_files: true
