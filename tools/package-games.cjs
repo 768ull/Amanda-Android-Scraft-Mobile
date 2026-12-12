@@ -70,6 +70,57 @@ const customCss = `
     to { background-position: 0 0, 0 220%; }
   }
 
+  /* VHS treatment for the game's original title/splash screen only.
+     It is removed when the replacement Play button is pressed. */
+  #amandi-vhs-title-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483645;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: .30;
+    mix-blend-mode: screen;
+    background:
+      repeating-linear-gradient(to bottom,
+        rgba(255,255,255,.11) 0px,
+        rgba(255,255,255,.11) 1px,
+        rgba(0,0,0,.12) 2px,
+        transparent 4px);
+  }
+  #amandi-vhs-title-overlay::before {
+    content: "";
+    position: absolute;
+    inset: -30%;
+    opacity: .62;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 190px 126px;
+    animation: amandi-vhs-grain .12s steps(2,end) infinite;
+  }
+  #amandi-vhs-title-overlay::after {
+    content: "";
+    position: absolute;
+    left: -8%;
+    width: 116%;
+    height: 3px;
+    top: 22%;
+    opacity: .75;
+    background: rgba(210,220,255,.8);
+    box-shadow: 0 0 9px rgba(180,190,255,.8), 0 270px 5px rgba(190,205,255,.45);
+    animation: amandi-vhs-tracking 2.8s linear infinite;
+  }
+  @keyframes amandi-vhs-grain {
+    0% { transform: translate(0,0); }
+    25% { transform: translate(-2%,1%); }
+    50% { transform: translate(1%,-2%); }
+    75% { transform: translate(2%,2%); }
+    100% { transform: translate(-1%,-1%); }
+  }
+  @keyframes amandi-vhs-tracking {
+    0% { transform: translateY(-30vh); opacity: .2; }
+    45% { opacity: .75; }
+    100% { transform: translateY(110vh); opacity: .25; }
+  }
+
   /* Replacement for the original Scratch Play sprite: a floating circular control. */
   .amandi-external-play {
     position: fixed !important;
@@ -105,7 +156,20 @@ const customCss = `
 
 const customJs = `
 (() => {
+  const installTitleStatic = () => {
+    if (document.getElementById('amandi-vhs-title-overlay')) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'amandi-vhs-title-overlay';
+    overlay.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(overlay);
+    window.amandiRemoveTitleStatic = () => {
+      const current = document.getElementById('amandi-vhs-title-overlay');
+      if (current) current.remove();
+    };
+  };
+
   const installAmandiPlay = () => {
+    installTitleStatic();
     const playTarget = vm.runtime.getSpriteTargetByName('Sprite1');
     if (!playTarget) {
       console.error('[Amandi] Original Play sprite Sprite1 was not found.');
@@ -129,6 +193,7 @@ const customJs = `
     button.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 4.8c0-.78.84-1.26 1.5-.85l10.4 6.2a1 1 0 010 1.7L8.5 18.05c-.66.4-1.5-.07-1.5-.85z" fill="currentColor"/></svg>';
 
     button.addEventListener('click', () => {
+      if (window.amandiRemoveTitleStatic) window.amandiRemoveTitleStatic();
       const target = vm.runtime.getSpriteTargetByName('Sprite1');
       if (!target) return;
       target.setVisible(false);
