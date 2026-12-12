@@ -1,0 +1,197 @@
+name: Inspect embedded dialogue audio
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-dialogue-audio.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout original Scratch projects
+        uses: actions/checkout@v4
+
+      - name: Install audio metadata reader
+        run: python -m pip install --disable-pip-version-check --no-input mutagen
+
+      - name: Extract embedded sounds and build audio inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audio-review
+          python - <<'PY'
+          import glob, hashlib, json, os, re, zipfile
+          from pathlib import Path
+          from mutagen import File as MutagenFile
+
+          out = Path("audio-review")
+          inventory = {"projects": [], "summary": {}}
+          total_sounds = 0
+          voice_candidates = []
+
+          def safe_name(value):
+              return re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("_") or "unnamed"
+
+          def field_value(block, name):
+              value = (block.get("fields") or {}).get(name)
+              return value[0] if isinstance(value, list) and value else value
+
+          for sb3_path in sorted(glob.glob("*.sb3")):
+              project_name = Path(sb3_path).name
+              project_dir = out / safe_name(project_name.rsplit(".", 1)[0])
+              sound_dir = project_dir / "audio"
+              sound_dir.mkdir(parents=True, exist_ok=True)
+
+              with zipfile.ZipFile(sb3_path) as archive:
+                  project = json.loads(archive.read("project.json").decode("utf-8"))
+                  project_entry = {
+                      "project": project_name,
+                      "sb3_size_bytes": os.path.getsize(sb3_path),
+                      "targets": [],
+                      "sounds": []
+                  }
+
+                  for target in project.get("targets", []):
+                      target_name = target.get("name", "unnamed")
+                      blocks = target.get("blocks") or {}
+                      used_sounds = []
+
+                      for block_id, block in blocks.items():
+                          opcode = block.get("opcode", "")
+                          if "sound" not in opcode.lower():
+                              continue
+                          sound_name = field_value(block, "SOUND_MENU")
+                          if not sound_name:
+                              for field in (block.get("fields") or {}).values():
+                                  candidate = field[0] if isinstance(field, list) and field else field
+                                  if isinstance(candidate, str):
+                                      sound_name = candidate
+                                      break
+                          if sound_name:
+                              used_sounds.append({
+                                  "block_id": block_id,
+                                  "opcode": opcode,
+                                  "sound": sound_name
+                              })
+
+                      sounds = target.get("sounds", [])
+                      project_entry["targets"].append({
+                          "target": target_name,
+                          "sound_count": len(sounds),
+                          "sound_names": [s.get("name") for s in sounds],
+                          "sound_blocks": used_sounds
+                      })
+
+                      for index, sound in enumerate(sounds):
+                          name = sound.get("name") or f"sound-{index+1}"
+                          fmt = sound.get("dataFormat") or ""
+                          asset_id = sound.get("assetId") or ""
+                          md5ext = sound.get("md5ext") or (asset_id + ("." + fmt if fmt else ""))
+                          if not md5ext or md5ext not in archive.namelist():
+                              project_entry["sounds"].append({
+                                  "target": target_name, "name": name,
+                                  "assetId": asset_id, "dataFormat": fmt,
+                                  "md5ext": md5ext, "available": False
+                              })
+                              continue
+
+                          raw = archive.read(md5ext)
+                          filename = f"{index+1:02d}_{safe_name(name)}_{asset_id[:8]}.{fmt or 'bin'}"
+                          destination = sound_dir / safe_name(target_name) / filename
+                          destination.parent.mkdir(parents=True, exist_ok=True)
+                          destination.write_bytes(raw)
+
+                          duration = sample_rate = channels = codec = None
+                          try:
+                              media = MutagenFile(str(destination))
+                              if media and media.info:
+                                  duration = round(float(getattr(media.info, "length", 0)), 3)
+                                  sample_rate = getattr(media.info, "sample_rate", None)
+                                  channels = getattr(media.info, "channels", None)
+                                  codec = media.__class__.__name__
+                          except Exception:
+                              pass
+
+                          entry = {
+                              "target": target_name,
+                              "name": name,
+                              "assetId": asset_id,
+                              "dataFormat": fmt,
+                              "md5ext": md5ext,
+                              "file": str(destination.relative_to(out)),
+                              "size_bytes": len(raw),
+                              "duration_seconds": duration,
+                              "sample_rate_hz": sample_rate,
+                              "channels": channels,
+                              "codec_reader": codec,
+                              "sha256": hashlib.sha256(raw).hexdigest(),
+                              "available": True
+                          }
+                          project_entry["sounds"].append(entry)
+                          total_sounds += 1
+
+                          lower = name.lower()
+                          if any(word in lower for word in ("voice", "dialog", "whisper", "recording", "talk", "speak", "line")):
+                              voice_candidates.append({
+                                  "project": project_name,
+                                  "target": target_name,
+                                  "name": name,
+                                  "file": entry["file"],
+                                  "duration_seconds": duration
+                              })
+
+              inventory["projects"].append(project_entry)
+
+          inventory["summary"] = {
+              "project_count": len(inventory["projects"]),
+              "embedded_sound_asset_count": total_sounds,
+              "voice_named_candidates": voice_candidates,
+              "extraction_complete": len(inventory["projects"]) == 3 and total_sounds > 0
+          }
+
+          (out / "audio-inventory.json").write_text(
+              json.dumps(inventory, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+
+          with (out / "audio-inventory.txt").open("w", encoding="utf-8") as report:
+              report.write("AMANDI — INVENTÁRIO DE ÁUDIO ORIGINAL\n")
+              report.write("=" * 50 + "\n")
+              for project in inventory["projects"]:
+                  report.write(f"\nPROJETO: {project['project']}\n")
+                  report.write(f"ÁUDIOS: {len(project['sounds'])}\n")
+                  for sound in project["sounds"]:
+                      report.write(
+                          f"- {sound.get('target')} / {sound.get('name')} | "
+                          f"{sound.get('dataFormat')} | {sound.get('duration_seconds')} s | "
+                          f"{sound.get('file', 'ARQUIVO AUSENTE')}\n"
+                      )
+                  for target in project["targets"]:
+                      if target["sound_blocks"]:
+                          report.write(f"  USOS NO SCRIPT — {target['target']}:\n")
+                          for use in target["sound_blocks"]:
+                              report.write(f"    {use['opcode']}: {use['sound']}\n")
+
+              report.write("\nRESUMO\n")
+              report.write(json.dumps(inventory["summary"], ensure_ascii=False, indent=2))
+
+          print("PROJECTS EXTRACTED:", len(inventory["projects"]))
+          print("EMBEDDED SOUND FILES EXTRACTED:", total_sounds)
+          print("VOICE-NAMED CANDIDATES:", json.dumps(voice_candidates, ensure_ascii=False))
+          if len(inventory["projects"]) != 3 or total_sounds == 0:
+              raise SystemExit("The original audio files could not all be accessed.")
+          PY
+
+      - name: Upload extracted original audio for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amandi-Original-Dialogue-Audio-Review
+          path: audio-review/
+          if-no-files-found: error
+          retention-days: 14
