@@ -89,24 +89,6 @@ const customCss = `
     to { background-position: 0 0, 0 220%; }
   }
 
-  /* Full-screen overlay for the original title screen only.
-     The shader is rendered in WebGL and removed when Play is pressed. */
-  #amandi-vhs-title-overlay {
-    position: fixed !important;
-    inset: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    z-index: 2147483645 !important;
-    display: block !important;
-    border: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    pointer-events: none !important;
-    opacity: .72;
-    mix-blend-mode: screen;
-    background: transparent !important;
-  }
-
   /* Replacement for the original Scratch Play sprite: a floating circular control. */
   .amandi-external-play {
     position: fixed !important;
@@ -121,6 +103,7 @@ const customCss = `
     margin: 0 !important;
     padding: 0 !important;
     display: grid !important;
+    visibility: hidden !important;
     place-items: center !important;
     border: 1px solid rgba(155, 169, 190, .62) !important;
     border-radius: 50% !important;
@@ -142,135 +125,7 @@ const customCss = `
 
 const customJs = `
 (() => {
-  const installTitleStatic = () => {
-    if (document.getElementById('amandi-vhs-title-overlay')) return;
-
-    // Use a 2D canvas for the title treatment. The Scratch renderer already
-    // owns a WebGL context; creating another WebGL canvas here can exhaust
-    // mobile WebView GPU contexts and leave the game stage blank after Play.
-    const canvas = document.createElement('canvas');
-    canvas.id = 'amandi-vhs-title-overlay';
-    canvas.setAttribute('aria-hidden', 'true');
-    canvas.setAttribute('role', 'presentation');
-    canvas.width = 384;
-    canvas.height = 216;
-    canvas.style.cssText =
-      'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483645;' +
-      'display:block;pointer-events:none;opacity:.72;mix-blend-mode:screen;';
-    document.body.appendChild(canvas);
-
-    const ctx = canvas.getContext('2d', { alpha: true });
-    let disposed = false;
-    let frame = 0;
-    let animationFrame = 0;
-    let timer = 0;
-    let visibilityHandler = null;
-
-    const fallbackStatic = () => {
-      canvas.style.background =
-        'repeating-linear-gradient(0deg,rgba(230,235,255,.22) 0 1px,transparent 2px 4px)';
-      canvas.style.backgroundImage =
-        'repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 1px,transparent 2px 4px), ' +
-        'repeating-linear-gradient(90deg,rgba(120,130,255,.09) 0 2px,transparent 3px 7px)';
-      canvas.style.backgroundSize = '100% 4px, 7px 100%';
-      canvas.style.opacity = '.68';
-    };
-
-    if (!ctx) {
-      fallbackStatic();
-    } else {
-      const width = canvas.width;
-      const height = canvas.height;
-      const pixels = ctx.createImageData(width, height);
-
-      const draw = () => {
-        if (disposed || document.hidden) return;
-        frame++;
-        const data = pixels.data;
-
-        // Fine colored tape grain and random white specks.
-        for (let y = 0; y < height; y++) {
-          const rowNoise = Math.random();
-          const tornRow = rowNoise > .988;
-          for (let x = 0; x < width; x++) {
-            const i = (y * width + x) * 4;
-            const n = Math.random();
-            const speck = n > .962;
-            const grain = Math.floor(24 + n * 105);
-            data[i] = Math.min(255, grain + (speck ? 115 : 0));
-            data[i + 1] = Math.min(255, Math.floor(grain * .83) + (speck ? 125 : 0));
-            data[i + 2] = Math.min(255, Math.floor(grain * 1.16) + (speck ? 135 : 0));
-            data[i + 3] = Math.min(175, Math.floor((speck ? 155 : 18 + n * 44) * (tornRow ? 1.45 : 1)));
-          }
-        }
-
-        ctx.clearRect(0, 0, width, height);
-        ctx.putImageData(pixels, 0, 0);
-
-        // Horizontal tape tracking streaks and occasional broken segments.
-        ctx.globalCompositeOperation = 'screen';
-        for (let n = 0; n < 7; n++) {
-          if (Math.random() > .40) {
-            const y = Math.random() * height;
-            const x = Math.random() * width * .8;
-            const streakWidth = 8 + Math.random() * width * .72;
-            const grad = ctx.createLinearGradient(x, 0, x + streakWidth, 0);
-            grad.addColorStop(0, 'rgba(205,215,255,0)');
-            grad.addColorStop(.25, 'rgba(220,225,255,.55)');
-            grad.addColorStop(.7, 'rgba(165,175,255,.3)');
-            grad.addColorStop(1, 'rgba(205,215,255,0)');
-            ctx.fillStyle = grad;
-            ctx.fillRect(x, y, streakWidth, 1 + Math.random() * 2.5);
-          }
-        }
-
-        // A moving tracking bar and chroma tear near the lower tape edge.
-        const rollY = (frame * 2.7) % height;
-        ctx.fillStyle = 'rgba(190,195,255,.20)';
-        ctx.fillRect(0, rollY, width, 2);
-        if (Math.random() > .72) {
-          const tearY = height * (.82 + Math.random() * .16);
-          ctx.fillStyle = 'rgba(215,220,255,.35)';
-          ctx.fillRect(0, tearY, width * (.18 + Math.random() * .8), 2 + Math.random() * 2);
-        }
-
-        // Fine analog scanlines.
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = 'rgba(3,0,24,.16)';
-        for (let y = 0; y < height; y += 3) ctx.fillRect(0, y, width, 1);
-        ctx.globalCompositeOperation = 'source-over';
-
-        timer = window.setTimeout(() => {
-          animationFrame = window.requestAnimationFrame(draw);
-        }, 85);
-      };
-
-      visibilityHandler = () => {
-        if (document.hidden) {
-          if (timer) window.clearTimeout(timer);
-          if (animationFrame) window.cancelAnimationFrame(animationFrame);
-          timer = 0;
-          animationFrame = 0;
-        } else if (!disposed && !timer && !animationFrame) {
-          animationFrame = window.requestAnimationFrame(draw);
-        }
-      };
-      document.addEventListener('visibilitychange', visibilityHandler);
-      animationFrame = window.requestAnimationFrame(draw);
-    }
-
-    window.amandiRemoveTitleStatic = () => {
-      disposed = true;
-      if (timer) window.clearTimeout(timer);
-      if (animationFrame) window.cancelAnimationFrame(animationFrame);
-      if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
-      const current = document.getElementById('amandi-vhs-title-overlay');
-      if (current) current.remove();
-    };
-  };
-
   const installAmandiPlay = () => {
-    installTitleStatic();
     const playTarget = vm.runtime.getSpriteTargetByName('Sprite1');
     if (!playTarget) {
       console.error('[Amandi] Original Play sprite Sprite1 was not found.');
@@ -323,8 +178,7 @@ const customJs = `
       const waitForOriginalTransition = () => {
         const currentStage = vm.runtime.getTargetForStage();
         if (currentStage && currentStage.currentCostume !== initialBackdrop) {
-          // Remove title-only static after the original game changes its scene.
-          if (window.amandiRemoveTitleStatic) window.amandiRemoveTitleStatic();
+          // The Android loading overlay was already removed when the project became ready.
           button.remove();
           return;
         }
@@ -348,7 +202,7 @@ const customJs = `
       if (window.AmandiAndroid && window.AmandiAndroid.onPlayerReady) {
         window.AmandiAndroid.onPlayerReady();
       }
-    }, 180);
+    }, 420);
   };
 
   vm.runtime.on('PROJECT_LOADED', installAmandiPlay);
