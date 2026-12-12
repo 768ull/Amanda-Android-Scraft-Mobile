@@ -90,13 +90,8 @@ class MainActivity : Activity() {
         fun onPlayerReady() {
             runOnUiThread {
                 val finishLoadingCover = {
-                    // Reveal the game controls only after the temporary blue
-                    // static cover is gone. The Scratch title/game pixels below
-                    // remain completely untouched.
-                    gameWebView?.evaluateJavascript(
-                        "document.getElementById('amandi-external-play')?.style.setProperty('visibility','visible','important');",
-                        null
-                    )
+                    // Reveal only the native close control. All in-game
+                    // interactions remain the original Scratch sprites.
                     closeButton?.visibility = View.VISIBLE
                 }
 
@@ -122,10 +117,6 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onPlayerError(message: String) {
             runOnUiThread {
-                gameWebView?.evaluateJavascript(
-                    "document.getElementById('amandi-external-play')?.style.setProperty('visibility','visible','important');",
-                    null
-                )
                 closeButton?.visibility = View.VISIBLE
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
             }
