@@ -74,13 +74,13 @@ const customCss = `
   .amandi-external-play {
     position: fixed !important;
     z-index: 2147483647 !important;
-    left: max(14px, env(safe-area-inset-left)) !important;
-    top: 50% !important;
-    transform: translateY(-50%) !important;
-    width: 48px !important;
-    height: 48px !important;
-    min-width: 48px !important;
-    min-height: 48px !important;
+    left: 12px !important;
+    top: 10px !important;
+    transform: none !important;
+    width: 42px !important;
+    height: 42px !important;
+    min-width: 42px !important;
+    min-height: 42px !important;
     margin: 0 !important;
     padding: 0 !important;
     display: grid !important;
@@ -99,7 +99,7 @@ const customCss = `
   }
   .amandi-external-play:active {
     background: rgba(48, 67, 100, .96) !important;
-    transform: translateY(-50%) scale(.94) !important;
+    transform: scale(.94) !important;
   }
 `;
 
@@ -151,6 +151,52 @@ const customJs = `
   };
 
   vm.runtime.on('PROJECT_LOADED', installAmandiPlay);
+
+  // Suspend the same Web Audio context used by Scratch while Android is in
+  // the background. Resume only if this app suspended it, preserving the
+  // playback position and preventing sound from continuing outside the app.
+  let amandiAudioWasRunning = false;
+  const amandiPausedMedia = new Set();
+  const getAmandiAudioContext = () => {
+    const engine = window.scaffolding && window.scaffolding.audioEngine;
+    return engine && engine.audioContext;
+  };
+
+  window.amandiPauseGameAudio = () => {
+    const context = getAmandiAudioContext();
+    if (context && context.state === 'running') {
+      amandiAudioWasRunning = true;
+      context.suspend().catch(error => console.warn('[Amandi] Audio suspend:', error));
+    }
+    document.querySelectorAll('audio, video').forEach(media => {
+      if (!media.paused && !media.ended) {
+        amandiPausedMedia.add(media);
+        media.pause();
+      }
+    });
+  };
+
+  window.amandiResumeGameAudio = () => {
+    const context = getAmandiAudioContext();
+    if (amandiAudioWasRunning && context && context.state === 'suspended') {
+      amandiAudioWasRunning = false;
+      context.resume().catch(error => console.warn('[Amandi] Audio resume:', error));
+    }
+    amandiPausedMedia.forEach(media => {
+      if (media.isConnected && media.paused && !media.ended) {
+        const result = media.play();
+        if (result && result.catch) result.catch(() => {});
+      }
+    });
+    amandiPausedMedia.clear();
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) window.amandiPauseGameAudio();
+    else window.amandiResumeGameAudio();
+  });
+  window.addEventListener('pagehide', window.amandiPauseGameAudio);
+  window.addEventListener('pageshow', window.amandiResumeGameAudio);
 })();
 `;
 
@@ -226,6 +272,9 @@ async function packageProject(item) {
   packager.options.packagedRuntime = true;
   packager.options.app.windowTitle = item.title;
   packager.options.compiler.enabled = true;
+  // Expand the Scratch stage to the WebView's full edge-to-edge viewport,
+  // avoiding 4:3 pillarboxing on ultrawide landscape phones.
+  packager.options.resizeMode = "dynamic-resize";
 
   // Start the game's original green-flag scripts automatically.
   // The original Play sprite is hidden, and its original click script is
