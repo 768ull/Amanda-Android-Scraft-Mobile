@@ -13,13 +13,32 @@ const projects = [
 
 const customCss = `
   html, body {
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    overflow: hidden;
-    background: #280185;
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 100% !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: #280185 !important;
   }
-  #app { width: 100%; height: 100%; }
+  #app, #app .root, #app .layers {
+    position: relative;
+    width: 100% !important;
+    height: 100% !important;
+    min-width: 100% !important;
+    min-height: 100% !important;
+    background: #280185 !important;
+  }
+  #app {
+    position: absolute !important;
+    inset: 0 !important;
+  }
+  #app .canvas {
+    background: #280185 !important;
+  }
   #launch { display: none !important; }
 
   /* Blue-violet VHS static while the local Scratch project is prepared. */
@@ -70,55 +89,22 @@ const customCss = `
     to { background-position: 0 0, 0 220%; }
   }
 
-  /* VHS treatment for the game's original title/splash screen only.
-     It is removed when the replacement Play button is pressed. */
+  /* Full-screen overlay for the original title screen only.
+     The shader is rendered in WebGL and removed when Play is pressed. */
   #amandi-vhs-title-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 2147483645;
-    pointer-events: none;
-    overflow: hidden;
-    opacity: .30;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    z-index: 2147483645 !important;
+    display: block !important;
+    border: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    pointer-events: none !important;
+    opacity: .72;
     mix-blend-mode: screen;
-    background:
-      repeating-linear-gradient(to bottom,
-        rgba(255,255,255,.11) 0px,
-        rgba(255,255,255,.11) 1px,
-        rgba(0,0,0,.12) 2px,
-        transparent 4px);
-  }
-  #amandi-vhs-title-overlay::before {
-    content: "";
-    position: absolute;
-    inset: -30%;
-    opacity: .62;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-size: 190px 126px;
-    animation: amandi-vhs-grain .12s steps(2,end) infinite;
-  }
-  #amandi-vhs-title-overlay::after {
-    content: "";
-    position: absolute;
-    left: -8%;
-    width: 116%;
-    height: 3px;
-    top: 22%;
-    opacity: .75;
-    background: rgba(210,220,255,.8);
-    box-shadow: 0 0 9px rgba(180,190,255,.8), 0 270px 5px rgba(190,205,255,.45);
-    animation: amandi-vhs-tracking 2.8s linear infinite;
-  }
-  @keyframes amandi-vhs-grain {
-    0% { transform: translate(0,0); }
-    25% { transform: translate(-2%,1%); }
-    50% { transform: translate(1%,-2%); }
-    75% { transform: translate(2%,2%); }
-    100% { transform: translate(-1%,-1%); }
-  }
-  @keyframes amandi-vhs-tracking {
-    0% { transform: translateY(-30vh); opacity: .2; }
-    45% { opacity: .75; }
-    100% { transform: translateY(110vh); opacity: .25; }
+    background: transparent !important;
   }
 
   /* Replacement for the original Scratch Play sprite: a floating circular control. */
@@ -158,13 +144,179 @@ const customJs = `
 (() => {
   const installTitleStatic = () => {
     if (document.getElementById('amandi-vhs-title-overlay')) return;
-    const overlay = document.createElement('div');
-    overlay.id = 'amandi-vhs-title-overlay';
-    overlay.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(overlay);
+
+    const canvas = document.createElement('canvas');
+    canvas.id = 'amandi-vhs-title-overlay';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.setAttribute('role', 'presentation');
+    document.body.appendChild(canvas);
+
+    let gl = null;
+    let animationFrame = 0;
+    let disposed = false;
+    let resizeHandler = null;
+    let visibilityHandler = null;
+
+    const fallbackStatic = () => {
+      canvas.style.background = 'rgba(40, 1, 133, .08)';
+      canvas.style.backgroundImage =
+        'repeating-linear-gradient(0deg, rgba(255,255,255,.16) 0 1px, transparent 2px 4px), ' +
+        'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 180 120%27%3E%3Cfilter id=%27n%27%3E%3CfeTurbulence type=%27fractalNoise%27 baseFrequency=%27.9%27 numOctaves=%272%27 stitchTiles=%27stitch%27/%3E%3C/filter%3E%3Crect width=%27100%25%27 height=%27100%25%27 filter=%27url(%23n)%27/%3E%3C/svg%3E")';
+      canvas.style.backgroundSize = '100% 4px, 180px 120px';
+      canvas.style.opacity = '.58';
+    };
+
+    try {
+      gl = canvas.getContext('webgl', {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: false
+      });
+      if (!gl) throw new Error('WebGL is not available');
+
+      const vertexSource = [
+        'attribute vec2 aPosition;',
+        'varying vec2 vUv;',
+        'void main(){',
+        '  vUv = (aPosition + 1.0) * 0.5;',
+        '  gl_Position = vec4(aPosition, 0.0, 1.0);',
+        '}'
+      ].join('\\n');
+
+      // A WebGL 1.0 port of the two-pass VHS reference shader:
+      // colored tape snow, horizontal smear, scanlines, head-switching noise,
+      // tracking tears and irregular white signal dropouts.
+      const fragmentSource = [
+        'precision highp float;',
+        'varying vec2 vUv;',
+        'uniform vec2 uResolution;',
+        'uniform float uTime;',
+        'float hash(vec2 p, float seed){',
+        '  return fract(sin(dot(p + seed, vec2(12.9898,78.233))) * 43758.5453);',
+        '}',
+        'void main(){',
+        '  float frame = floor(uTime * 22.0);',
+        '  float row = floor(vUv.y * uResolution.y);',
+        '  float rowNoise = hash(vec2(row, 3.0), frame);',
+        '  float tear = step(0.988, hash(vec2(row, 19.0), frame + 5.0));',
+        '  float jump = (hash(vec2(row, 37.0), frame) - 0.5) * 0.085 * tear;',
+        '  vec2 uv = vec2(clamp(vUv.x + jump, 0.0, 1.0), vUv.y);',
+        '  vec2 pixel = floor(uv * uResolution);',
+        '  float coarse = hash(floor(pixel / 2.0), frame + 1.0);',
+        '  float fine = hash(pixel, frame + 9.0);',
+        '  float dust = step(0.955, fine);',
+        '  float snow = smoothstep(0.70, 1.0, coarse) * 0.40 + dust * 0.85;',
+        '  float chroma = hash(pixel + vec2(4.0, 1.0), frame + 14.0);',
+        '  float streakSeed = hash(vec2(row, 71.0), frame + 2.0);',
+        '  float streak = step(0.984, streakSeed) * (0.3 + 0.7 * hash(vec2(row, 93.0), frame));',
+        '  float streakWidth = step(0.12, hash(vec2(row, 101.0), frame + 3.0));',
+        '  float scan = 0.90 + 0.10 * sin(vUv.y * uResolution.y * 3.14159265);',
+        '  float bottomBand = 1.0 - smoothstep(0.025, 0.13, vUv.y);',
+        '  float headSwitch = step(0.976, hash(vec2(row, 131.0), frame + 11.0)) * bottomBand;',
+        '  float rollingBar = 1.0 - smoothstep(0.0, 0.009, abs(vUv.y - fract(uTime * 0.17)));',
+        '  float fineGrain = (hash(pixel * 1.7, frame + 31.0) - 0.5) * 0.18;',
+        '  vec3 chromaticSnow = vec3(0.62 + 0.25 * chroma, 0.48 + 0.28 * fine, 0.95);',
+        '  vec3 noiseColor = chromaticSnow * (snow + fineGrain);',
+        '  noiseColor += vec3(0.82, 0.86, 1.0) * streak * streakWidth;',
+        '  noiseColor += vec3(0.30, 0.23, 0.65) * (headSwitch * 0.9 + rollingBar * 0.28);',
+        '  float alpha = 0.13 + snow * 0.32 + streak * 0.42 + headSwitch * 0.20 + rollingBar * 0.11;',
+        '  alpha *= scan;',
+        '  gl_FragColor = vec4(clamp(noiseColor, 0.0, 1.0), clamp(alpha, 0.0, 0.68));',
+        '}'
+      ].join('\\n');
+
+      const compile = (type, source) => {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          const message = gl.getShaderInfoLog(shader) || 'unknown shader error';
+          gl.deleteShader(shader);
+          throw new Error(message);
+        }
+        return shader;
+      };
+
+      const vertex = compile(gl.VERTEX_SHADER, vertexSource);
+      const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
+      const program = gl.createProgram();
+      gl.attachShader(program, vertex);
+      gl.attachShader(program, fragment);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error(gl.getProgramInfoLog(program) || 'VHS shader link failed');
+      }
+      gl.deleteShader(vertex);
+      gl.deleteShader(fragment);
+      gl.useProgram(program);
+
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+        -1, -1, 1, -1, -1, 1, 1, 1
+      ]), gl.STATIC_DRAW);
+      const position = gl.getAttribLocation(program, 'aPosition');
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+      const resolutionLocation = gl.getUniformLocation(program, 'uResolution');
+      const timeLocation = gl.getUniformLocation(program, 'uTime');
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.clearColor(0, 0, 0, 0);
+
+      const resize = () => {
+        if (disposed) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const width = Math.max(1, Math.min(1920, Math.floor(window.innerWidth * dpr)));
+        const height = Math.max(1, Math.min(1080, Math.floor(window.innerHeight * dpr)));
+        canvas.width = width;
+        canvas.height = height;
+        gl.viewport(0, 0, width, height);
+        gl.useProgram(program);
+        gl.uniform2f(resolutionLocation, width, height);
+      };
+
+      const draw = (now) => {
+        if (disposed || document.hidden) return;
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(program);
+        gl.uniform1f(timeLocation, now / 1000.0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        animationFrame = window.requestAnimationFrame(draw);
+      };
+
+      resizeHandler = resize;
+      visibilityHandler = () => {
+        if (disposed) return;
+        if (document.hidden) {
+          if (animationFrame) window.cancelAnimationFrame(animationFrame);
+          animationFrame = 0;
+        } else if (!animationFrame) {
+          animationFrame = window.requestAnimationFrame(draw);
+        }
+      };
+      window.addEventListener('resize', resizeHandler, { passive: true });
+      document.addEventListener('visibilitychange', visibilityHandler);
+      resize();
+      animationFrame = window.requestAnimationFrame(draw);
+      window.amandiVhsWebGl = true;
+    } catch (error) {
+      console.warn('[Amandi] Falling back to CSS VHS static:', error);
+      fallbackStatic();
+    }
+
     window.amandiRemoveTitleStatic = () => {
+      disposed = true;
+      if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      if (resizeHandler) window.removeEventListener('resize', resizeHandler);
+      if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
       const current = document.getElementById('amandi-vhs-title-overlay');
       if (current) current.remove();
+      window.amandiVhsWebGl = false;
     };
   };
 
