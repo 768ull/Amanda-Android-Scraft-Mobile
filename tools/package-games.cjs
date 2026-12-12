@@ -22,6 +22,24 @@ async function packageProject(item) {
   packager.options.packagedRuntime = true;
   packager.options.app.windowTitle = item.title;
   packager.options.compiler.enabled = true;
+
+  // Start the Scratch project as soon as its local assets are ready.
+  // This runs the same green-flag scripts that the launch button used to run,
+  // but removes the need for a visible green-flag launch screen/button.
+  packager.options.autoplay = true;
+  packager.options.controls.greenFlag.enabled = false;
+
+  // Do not show a separate loading/progress overlay before the game.
+  // The WebView can stay black while local files are prepared, then reveal
+  // the game's original title/menu screen directly.
+  packager.options.loadingScreen.progressBar = false;
+  packager.options.loadingScreen.text = "";
+  packager.options.loadingScreen.image = null;
+  packager.options.custom.css = [
+    "#loading, #launch { display: none !important; }",
+    "html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }",
+    "#app { width: 100%; height: 100%; }"
+  ].join("\\n");
   const result = await packager.package();
   if (result.type !== "text/html") {
     throw new Error("Unexpected package type for " + item.source + ": " + result.type);
