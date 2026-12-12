@@ -412,37 +412,6 @@ async function prepareOriginalProject(sourceBytes, item) {
 
   const project = JSON.parse(await projectFile.async("string"));
 
-  if (item.output === "tape1.html") {
-    const inspectTargets = (project.targets || []).filter(target =>
-      target.isStage || target.name === "Sprite1"
-    );
-    for (const target of inspectTargets) {
-      const blocks = target.blocks || {};
-      const scripts = [];
-      for (const [hatId, hat] of Object.entries(blocks)) {
-        if (!hat.topLevel) continue;
-        let id = hatId;
-        const chain = [];
-        const visited = new Set();
-        while (id && !visited.has(id)) {
-          visited.add(id);
-          const block = blocks[id];
-          if (!block) break;
-          const inputs = {};
-          for (const [key, input] of Object.entries(block.inputs || {})) {
-            const ids = Array.isArray(input) ? input.filter(v => typeof v === "string") : [];
-            inputs[key] = ids.map(childId => blocks[childId]
-              ? { opcode: blocks[childId].opcode, fields: blocks[childId].fields }
-              : childId);
-          }
-          chain.push({ opcode: block.opcode, fields: block.fields, inputs });
-          id = block.next;
-        }
-        scripts.push(chain);
-      }
-      console.log("ORIGINAL_FLOW " + target.name + ": " + JSON.stringify(scripts));
-    }
-  }
   const playTarget = (project.targets || []).find(target =>
     !target.isStage && target.name === "Sprite1"
   );
@@ -480,10 +449,10 @@ async function prepareOriginalProject(sourceBytes, item) {
     chainVisited.add(chainId);
     const block = blocks[chainId];
     if (!block) break;
-    scriptChain.push(block);
+    scriptChain.push({ id: chainId, block });
     chainId = block.next;
   }
-  const broadcastBlocks = scriptChain.filter(block => block.opcode === "event_broadcast");
+  const broadcastBlocks = scriptChain.filter(entry => entry.block.opcode === "event_broadcast");
   if (broadcastBlocks.length !== 1) {
     throw new Error("Expected one broadcast in the original Play click chain in " +
       item.source + ", found " + broadcastBlocks.length);
@@ -498,14 +467,14 @@ async function prepareOriginalProject(sourceBytes, item) {
   blocks[menuGlichMenuId] = {
     opcode: "event_broadcast_menu",
     next: null,
-    parent: broadcastBlocks[0].id || null,
+    parent: broadcastBlocks[0].id,
     inputs: {},
     fields: { BROADCAST_OPTION: ["Menu glich", menuGlichId] },
     shadow: true,
     topLevel: false
   };
-  broadcastBlocks[0].inputs = broadcastBlocks[0].inputs || {};
-  broadcastBlocks[0].inputs.BROADCAST_INPUT = [1, menuGlichMenuId];
+  broadcastBlocks[0].block.inputs = broadcastBlocks[0].block.inputs || {};
+  broadcastBlocks[0].block.inputs.BROADCAST_INPUT = [1, menuGlichMenuId];
   console.log("REPAIRED ORIGINAL PLAY BROADCAST: Menu glich");
 
   const menuGlichHat = Object.values(blocks).find(block =>
@@ -529,7 +498,7 @@ async function prepareOriginalProject(sourceBytes, item) {
       const name = child?.fields?.BACKDROP?.[0] || block.fields?.BACKDROP?.[0];
       if (name === "MainRoom") mainRoomBackdropBlock = block;
     }
-    if (block.opcode === "event_broadcast") followupBroadcast = block;
+    if (block.opcode === "event_broadcast") followupBroadcast = { id: transitionBlockId, block };
     transitionBlockId = block.next;
   }
   if (!mainRoomBackdropBlock || !followupBroadcast) {
@@ -544,14 +513,14 @@ async function prepareOriginalProject(sourceBytes, item) {
   blocks[itemsAppearMenuId] = {
     opcode: "event_broadcast_menu",
     next: null,
-    parent: followupBroadcast.id || null,
+    parent: followupBroadcast.id,
     inputs: {},
     fields: { BROADCAST_OPTION: ["MainRoom Items appear", itemsAppearId] },
     shadow: true,
     topLevel: false
   };
-  followupBroadcast.inputs = followupBroadcast.inputs || {};
-  followupBroadcast.inputs.BROADCAST_INPUT = [1, itemsAppearMenuId];
+  followupBroadcast.block.inputs = followupBroadcast.block.inputs || {};
+  followupBroadcast.block.inputs.BROADCAST_INPUT = [1, itemsAppearMenuId];
   console.log("REPAIRED ORIGINAL ROOM BROADCAST: MainRoom Items appear");
 
   const flagHats = Object.values(blocks).filter(block =>
