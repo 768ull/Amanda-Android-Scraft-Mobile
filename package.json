@@ -1,0 +1,6 @@
+{
+  "name": "amandi-android-game-packager",
+  "private": true,
+  "version": "1.0.0",
+  "devDependencies": { "@turbowarp/packager": "3.14.0" }
+}

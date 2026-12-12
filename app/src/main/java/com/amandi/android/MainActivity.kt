@@ -1,0 +1,269 @@
+package com.amandi.android
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.webkit.WebViewAssetLoader
+
+class MainActivity : Activity() {
+    private data class Game(val title: String, val subtitle: String, val asset: String)
+    private val games = listOf(
+        Game("FITA 1", "DEMO • VERSÃO 1.7", "tape1.html"),
+        Game("FITA 2", "SEGUNDA AVENTURA", "tape2.html"),
+        Game("FITA 3", "TERCEIRA AVENTURA", "tape3.html")
+    )
+    private var gameWebView: WebView? = null
+    private lateinit var assetLoader: WebViewAssetLoader
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+        showMenu()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        )
+    }
+
+    private fun showMenu() {
+        releaseGame()
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 11, 18)) }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(18), dp(28), dp(18))
+        }
+        root.addView(body, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val title = TextView(this).apply {
+            text = "AMANDI"
+            textSize = 34f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            letterSpacing = 0.16f
+        }
+        body.addView(title, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val subtitle = TextView(this).apply {
+            text = "THE ADVENTURE COLLECTION  •  ANDROID"
+            textSize = 12f
+            setTextColor(Color.rgb(177, 185, 199))
+            gravity = Gravity.CENTER
+            letterSpacing = 0.12f
+        }
+        val subtitleParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        subtitleParams.bottomMargin = dp(24)
+        body.addView(subtitle, subtitleParams)
+        val cards = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        games.forEachIndexed { index, game ->
+            val params = LinearLayout.LayoutParams(0, dp(156), 1f)
+            params.setMargins(dp(7), 0, dp(7), 0)
+            cards.addView(makeGameCard(game, index), params)
+        }
+        body.addView(cards, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val hint = TextView(this).apply {
+            text = "Toque nos objetos para interagir. Quando o jogo fizer uma pergunta, digite a resposta."
+            textSize = 12f
+            setTextColor(Color.rgb(155, 164, 180))
+            gravity = Gravity.CENTER
+        }
+        val hintParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        hintParams.topMargin = dp(20)
+        body.addView(hint, hintParams)
+        setContentView(root)
+        hideSystemBars()
+    }
+
+    private fun makeGameCard(game: Game, index: Int): View {
+        val accents = intArrayOf(
+            Color.rgb(116, 69, 63), Color.rgb(80, 73, 108), Color.rgb(57, 89, 103)
+        )
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(28, 33, 45), Color.rgb(15, 19, 29))
+            ).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), accents[index])
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openGame(game) }
+        }
+        val label = TextView(this).apply {
+            text = game.title
+            textSize = 24f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        card.addView(label, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val sub = TextView(this).apply {
+            text = game.subtitle
+            textSize = 10f
+            setTextColor(Color.rgb(190, 197, 210))
+            gravity = Gravity.CENTER
+            letterSpacing = 0.08f
+        }
+        val subParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        subParams.topMargin = dp(7)
+        card.addView(sub, subParams)
+        val play = TextView(this).apply {
+            text = "JOGAR  ▶"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(255, 210, 188))
+            gravity = Gravity.CENTER
+        }
+        val playParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        playParams.topMargin = dp(15)
+        card.addView(play, playParams)
+        return card
+    }
+
+    private fun openGame(game: Game) {
+        releaseGame()
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val web = WebView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            if (android.os.Build.VERSION.SDK_INT >= 26) settings.safeBrowsingEnabled = true
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?, request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val uri = request?.url ?: return null
+                    return assetLoader.shouldInterceptRequest(uri)
+                }
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?, request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return true
+                    return !(uri.scheme == "https" && uri.host == "appassets.androidplatform.net")
+                }
+            }
+        }
+        gameWebView = web
+        root.addView(web, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x99090D16.toInt())
+                setStroke(dp(1), 0x887F899A.toInt())
+            }
+            contentDescription = "Voltar ao menu"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showMenu() }
+        }
+        val closeParams = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.END)
+        closeParams.topMargin = dp(10)
+        closeParams.marginEnd = dp(12)
+        root.addView(close, closeParams)
+        setContentView(root)
+        hideSystemBars()
+        web.loadUrl("https://appassets.androidplatform.net/assets/games/" + game.asset)
+    }
+
+    private fun releaseGame() {
+        val old = gameWebView ?: return
+        (old.parent as? ViewGroup)?.removeView(old)
+        old.stopLoading()
+        old.loadUrl("about:blank")
+        old.removeAllViews()
+        old.destroy()
+        gameWebView = null
+    }
+
+    override fun onPause() {
+        gameWebView?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gameWebView?.onResume()
+        hideSystemBars()
+    }
+
+    @Deprecated("Deprecated in Android 13, retained for earlier Android versions")
+    override fun onBackPressed() {
+        if (gameWebView != null) showMenu() else super.onBackPressed()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

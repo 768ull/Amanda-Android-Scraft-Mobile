@@ -1,0 +1,113 @@
+name: Build signed Android APK
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.sb3'
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'package.json'
+      - 'tools/package-games.cjs'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amandi-android-release
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install TurboWarp Packager
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Package the original Scratch projects
+        run: node tools/package-games.cjs
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+
+      - name: Compile release APK
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Validate signing Secrets and sign V1, V2, V3 and V4
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for secret_name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error::Missing repository secret: $secret_name"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$UNSIGNED_APK"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          test -x "$APKSIGNER"
+          "$ZIPALIGN" -c -v 4 "$UNSIGNED_APK"
+          mkdir -p output
+          SIGNED_APK="output/Amandi-Android-v1.0.0.apk"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_STORE_PASSWORD \
+            --key-pass env:RELEASE_KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled true \
+            --out "$SIGNED_APK" \
+            "$UNSIGNED_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
+          test -s "${SIGNED_APK}.idsig"
+          cp "${SIGNED_APK}.idsig" output/Amandi-Android-v1.0.0.apk.idsig
+          echo "APK signature verification complete; V4 idsig is present."
+
+      - name: Upload installable APK and V4 signature
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amandi-Android-v1.0.0
+          path: |
+            output/Amandi-Android-v1.0.0.apk
+            output/Amandi-Android-v1.0.0.apk.idsig
+          if-no-files-found: error
+          retention-days: 30
