@@ -93,7 +93,7 @@ jobs:
           test -x "$APKSIGNER"
           "$ZIPALIGN" -c -v 4 "$UNSIGNED_APK"
           mkdir -p output
-          SIGNED_APK="output/Amandi-Android-v1.0.5.apk"
+          SIGNED_APK="output/Amandi-Android-v1.0.6.apk"
           "$APKSIGNER" sign \
             --ks "$KEYSTORE_PATH" \
             --ks-key-alias "$RELEASE_KEY_ALIAS" \
@@ -118,8 +118,8 @@ jobs:
           cp "app/src/main/assets/games/tape1.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-1-DEMO-1.7.html"
           cp "app/src/main/assets/games/tape2.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-2.html"
           cp "app/src/main/assets/games/tape3.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-3.html"
-          cp "output/Amandi-Android-v1.0.5.apk" "$RELEASE_DIR/APK-ANDROID__Amandi-v1.0.5.apk"
-          cp "output/Amandi-Android-v1.0.5.apk.idsig" "$RELEASE_DIR/ASSINATURA-V4__Amandi-v1.0.5.apk.idsig"
+          cp "output/Amandi-Android-v1.0.6.apk" "$RELEASE_DIR/APK-ANDROID__Amandi-v1.0.6.apk"
+          cp "output/Amandi-Android-v1.0.6.apk.idsig" "$RELEASE_DIR/ASSINATURA-V4__Amandi-v1.0.6.apk.idsig"
           for file in "$RELEASE_DIR"/*; do
             test -s "$file"
             echo "Prepared built release file: $file ($(stat -c%s "$file") bytes)"
@@ -128,7 +128,7 @@ jobs:
       - name: Upload built games and APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Amandi-Jogos-Construidos-Android-v1.0.5
+          name: Amandi-Jogos-Construidos-Android-v1.0.6
           path: output/release-assets/*
           if-no-files-found: error
           retention-days: 30
@@ -136,8 +136,8 @@ jobs:
       - name: Publish built games in a separate GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0.5
-          name: Amandi Android v1.0.5 — Jogos Construídos
+          tag_name: android-v1.0.6
+          name: Amandi Android v1.0.6 — Jogos Construídos
           target_commitish: main
           draft: false
           prerelease: true
@@ -151,8 +151,8 @@ jobs:
             - JOGO-CONSTRUIDO__TAPE-1-DEMO-1.7.html
             - JOGO-CONSTRUIDO__TAPE-2.html
             - JOGO-CONSTRUIDO__TAPE-3.html
-            - APK-ANDROID__Amandi-v1.0.5.apk
-            - ASSINATURA-V4__Amandi-v1.0.5.apk.idsig
+            - APK-ANDROID__Amandi-v1.0.6.apk
+            - ASSINATURA-V4__Amandi-v1.0.6.apk.idsig
 
             ## ARQUIVOS ORIGINAIS
 
