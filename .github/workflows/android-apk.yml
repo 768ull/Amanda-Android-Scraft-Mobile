@@ -42,26 +42,9 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --no-input cairosvg pillow
           python scripts/extract-scratch-art.py
-          python - <<'PY'
-          from io import BytesIO
-          from pathlib import Path
-          import cairosvg
-          from PIL import Image
-          source = Path("scratch-art-review/original-costumes/Amandi_the_Adventurer_mobile_ripoff_V_1.7_DEMO_1/00-Stage/02-Menu.svg")
-          if not source.is_file():
-              raise SystemExit(f"Official menu artwork not found: {source}")
-          rendered = cairosvg.svg2png(url=str(source), output_width=512, output_height=384)
-          artwork = Image.open(BytesIO(rendered)).convert("RGB")
-          icon = Image.new("RGB", (512, 512), (79, 0, 255))
-          icon.paste(artwork, (0, 64))
-          target = Path("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")
-          target.parent.mkdir(parents=True, exist_ok=True)
-          icon.save(target, format="PNG", optimize=True)
-          # Reopen the file to ensure it is a complete, decodable PNG.
-          with Image.open(target) as check:
-              check.verify()
-          print(f"Generated valid original-art launcher icon: {target} ({target.stat().st_size} bytes)")
-          PY
+
+      - name: Generate cropped official launcher icons at all Android densities
+        run: python scripts/generate-android-icon.py
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -110,7 +93,7 @@ jobs:
           test -x "$APKSIGNER"
           "$ZIPALIGN" -c -v 4 "$UNSIGNED_APK"
           mkdir -p output
-          SIGNED_APK="output/Amandi-Android-v1.0.1.apk"
+          SIGNED_APK="output/Amandi-Android-v1.0.2.apk"
           "$APKSIGNER" sign \
             --ks "$KEYSTORE_PATH" \
             --ks-key-alias "$RELEASE_KEY_ALIAS" \
@@ -135,8 +118,8 @@ jobs:
           cp "app/src/main/assets/games/tape1.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-1-DEMO-1.7.html"
           cp "app/src/main/assets/games/tape2.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-2.html"
           cp "app/src/main/assets/games/tape3.html" "$RELEASE_DIR/JOGO-CONSTRUIDO__TAPE-3.html"
-          cp "output/Amandi-Android-v1.0.1.apk" "$RELEASE_DIR/APK-ANDROID__Amandi-v1.0.1.apk"
-          cp "output/Amandi-Android-v1.0.1.apk.idsig" "$RELEASE_DIR/ASSINATURA-V4__Amandi-v1.0.1.apk.idsig"
+          cp "output/Amandi-Android-v1.0.2.apk" "$RELEASE_DIR/APK-ANDROID__Amandi-v1.0.2.apk"
+          cp "output/Amandi-Android-v1.0.2.apk.idsig" "$RELEASE_DIR/ASSINATURA-V4__Amandi-v1.0.2.apk.idsig"
           for file in "$RELEASE_DIR"/*; do
             test -s "$file"
             echo "Prepared built release file: $file ($(stat -c%s "$file") bytes)"
@@ -145,7 +128,7 @@ jobs:
       - name: Upload built games and APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Amandi-Jogos-Construidos-Android-v1.0.1
+          name: Amandi-Jogos-Construidos-Android-v1.0.2
           path: output/release-assets/*
           if-no-files-found: error
           retention-days: 30
@@ -153,8 +136,8 @@ jobs:
       - name: Publish built games in a separate GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0.1
-          name: Amandi Android v1.0.1 — Jogos Construídos
+          tag_name: android-v1.0.2
+          name: Amandi Android v1.0.2 — Jogos Construídos
           target_commitish: main
           draft: false
           prerelease: true
@@ -168,8 +151,8 @@ jobs:
             - JOGO-CONSTRUIDO__TAPE-1-DEMO-1.7.html
             - JOGO-CONSTRUIDO__TAPE-2.html
             - JOGO-CONSTRUIDO__TAPE-3.html
-            - APK-ANDROID__Amandi-v1.0.1.apk
-            - ASSINATURA-V4__Amandi-v1.0.1.apk.idsig
+            - APK-ANDROID__Amandi-v1.0.2.apk
+            - ASSINATURA-V4__Amandi-v1.0.2.apk.idsig
 
             ## ARQUIVOS ORIGINAIS
 

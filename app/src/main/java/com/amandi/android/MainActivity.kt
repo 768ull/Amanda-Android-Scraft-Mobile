@@ -2,9 +2,11 @@ package com.amandi.android
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -28,6 +30,7 @@ class MainActivity : Activity() {
         Game("FITA 3", "TERCEIRA AVENTURA", "tape3.html")
     )
     private var gameWebView: WebView? = null
+    private var gameLaunchPending = false
     private lateinit var assetLoader: WebViewAssetLoader
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +62,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMenu() {
+        gameLaunchPending = false
         releaseGame()
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 11, 18)) }
         val body = LinearLayout(this).apply {
@@ -162,20 +166,37 @@ class MainActivity : Activity() {
         card.addView(sub, subParams)
         val play = TextView(this).apply {
             text = "JOGAR  ▶"
-            textSize = 12f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(255, 210, 188))
+            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            contentDescription = "Jogar ${game.title}"
+            background = RippleDrawable(
+                ColorStateList.valueOf(Color.argb(75, 255, 255, 255)),
+                GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.rgb(116, 48, 39))
+                    setStroke(dp(1), accents[index])
+                },
+                null
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openGame(game) }
         }
         val playParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
         )
-        playParams.topMargin = dp(15)
+        playParams.topMargin = dp(12)
         card.addView(play, playParams)
         return card
     }
 
     private fun openGame(game: Game) {
+        if (gameLaunchPending) return
+        gameLaunchPending = true
         releaseGame()
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val web = WebView(this).apply {
@@ -208,6 +229,18 @@ class MainActivity : Activity() {
                 ): Boolean {
                     val uri = request?.url ?: return true
                     return !(uri.scheme == "https" && uri.host == "appassets.androidplatform.net")
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (view === gameWebView) gameLaunchPending = false
+                }
+
+                override fun onReceivedError(
+                    view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true && view === gameWebView) {
+                        gameLaunchPending = false
+                    }
                 }
             }
         }
