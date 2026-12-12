@@ -1,0 +1,110 @@
+name: Transcribe original dialogue clips
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/transcribe-dialogue.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  transcribe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout original Scratch projects
+        uses: actions/checkout@v4
+
+      - name: Install faster-whisper and ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --disable-pip-version-check --no-input faster-whisper==1.1.1
+
+      - name: Transcribe candidate speech clips with timestamps
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dialogue-review
+          python - <<'PY'
+          import glob, json, re, zipfile, subprocess
+          from pathlib import Path
+          from faster_whisper import WhisperModel
+
+          out = Path("dialogue-review")
+          candidate_names = {"whisper", "recording1", "rip Amanda bones"}
+          model = WhisperModel("small.en", device="cpu", compute_type="int8")
+          result = {"model": "faster-whisper small.en", "language": "English", "clips": []}
+
+          for sb3_path in sorted(glob.glob("*.sb3")):
+              project_name = Path(sb3_path).name
+              with zipfile.ZipFile(sb3_path) as archive:
+                  project = json.loads(archive.read("project.json").decode("utf-8"))
+                  for target in project.get("targets", []):
+                      target_name = target.get("name", "Unknown")
+                      for sound in target.get("sounds", []):
+                          name = sound.get("name", "")
+                          if name not in candidate_names:
+                              continue
+                          fmt = sound.get("dataFormat") or "wav"
+                          md5ext = sound.get("md5ext") or ((sound.get("assetId") or "") + "." + fmt)
+                          if md5ext not in archive.namelist():
+                              continue
+
+                          temp = out / (re.sub(r"[^A-Za-z0-9._-]+", "_",
+                            project_name + "__" + target_name + "__" + name) + "." + fmt)
+                          temp.write_bytes(archive.read(md5ext))
+                          normalized = temp.with_suffix(".16k.wav")
+                          subprocess.run([
+                              "ffmpeg", "-y", "-v", "error", "-i", str(temp),
+                              "-ac", "1", "-ar", "16000", str(normalized)
+                          ], check=True)
+
+                          segments, info = model.transcribe(
+                              str(normalized),
+                              language="en",
+                              beam_size=5,
+                              vad_filter=True,
+                              condition_on_previous_text=False
+                          )
+                          segment_list = []
+                          for segment in segments:
+                              text = segment.text.strip()
+                              if not text:
+                                  continue
+                              segment_list.append({
+                                  "start": round(segment.start, 3),
+                                  "end": round(segment.end, 3),
+                                  "text": text
+                              })
+
+                          clip = {
+                              "project": project_name,
+                              "target": target_name,
+                              "sound_name": name,
+                              "duration_seconds": round(float(info.duration), 3),
+                              "language": info.language,
+                              "language_probability": round(float(info.language_probability), 4),
+                              "segments": segment_list
+                          }
+                          result["clips"].append(clip)
+                          print("TRANSCRIPT_CLIP:", json.dumps(clip, ensure_ascii=False))
+
+          (out / "dialogue-transcripts.json").write_text(
+              json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+          )
+          print("TRANSCRIBED CLIPS:", len(result["clips"]))
+          if not result["clips"]:
+              raise SystemExit("No original candidate voice clips were found.")
+          PY
+
+      - name: Upload timed original dialogue transcripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amandi-Timed-Dialogue-Transcripts
+          path: dialogue-review/
+          if-no-files-found: error
+          retention-days: 14
