@@ -459,6 +459,101 @@ async function prepareOriginalProject(sourceBytes, item) {
       ", found " + clickHats.length);
   }
 
+  // The supplied .sb3 files have two empty event_broadcast inputs in Sprite1:
+  // the Play click never sends "Menu glich", and the MainRoom transition never
+  // sends "MainRoom Items appear". Resolve both messages by reusing the IDs
+  // from the receiver hats already present in the same original project.
+  const broadcastReceivers = new Map();
+  for (const target of (project.targets || [])) {
+    for (const [id, block] of Object.entries(target.blocks || {})) {
+      if (block.opcode !== "event_whenbroadcastreceived") continue;
+      const field = block.fields && block.fields.BROADCAST_OPTION;
+      if (field && field[0] && field[1]) broadcastReceivers.set(field[0], field[1]);
+    }
+  }
+
+  const clickBlock = clickHats[0];
+  const scriptChain = [];
+  let chainId = clickBlock.next;
+  const chainVisited = new Set();
+  while (chainId && !chainVisited.has(chainId)) {
+    chainVisited.add(chainId);
+    const block = blocks[chainId];
+    if (!block) break;
+    scriptChain.push(block);
+    chainId = block.next;
+  }
+  const broadcastBlocks = scriptChain.filter(block => block.opcode === "event_broadcast");
+  if (broadcastBlocks.length !== 1) {
+    throw new Error("Expected one broadcast in the original Play click chain in " +
+      item.source + ", found " + broadcastBlocks.length);
+  }
+
+  const menuGlichId = broadcastReceivers.get("Menu glich");
+  if (!menuGlichId) {
+    throw new Error("Original project has no 'Menu glich' receiver in " + item.source);
+  }
+
+  const menuGlichMenuId = "amandi_menu_glich_" + item.output.replace(/[^a-z0-9]/gi, "_");
+  blocks[menuGlichMenuId] = {
+    opcode: "event_broadcast_menu",
+    next: null,
+    parent: broadcastBlocks[0].id || null,
+    inputs: {},
+    fields: { BROADCAST_OPTION: ["Menu glich", menuGlichId] },
+    shadow: true,
+    topLevel: false
+  };
+  broadcastBlocks[0].inputs = broadcastBlocks[0].inputs || {};
+  broadcastBlocks[0].inputs.BROADCAST_INPUT = [1, menuGlichMenuId];
+  console.log("REPAIRED ORIGINAL PLAY BROADCAST: Menu glich");
+
+  const menuGlichHat = Object.values(blocks).find(block =>
+    block.opcode === "event_whenbroadcastreceived" &&
+    block.fields?.BROADCAST_OPTION?.[0] === "Menu glich"
+  );
+  if (!menuGlichHat) throw new Error("Menu glich receiver script not found in " + item.source);
+
+  let transitionBlockId = menuGlichHat.next;
+  const transitionVisited = new Set();
+  let mainRoomBackdropBlock = null;
+  let followupBroadcast = null;
+  while (transitionBlockId && !transitionVisited.has(transitionBlockId)) {
+    transitionVisited.add(transitionBlockId);
+    const block = blocks[transitionBlockId];
+    if (!block) break;
+    if (block.opcode === "looks_switchbackdropto") {
+      const input = block.inputs?.BACKDROP;
+      const childId = Array.isArray(input) ? input.find(value => typeof value === "string") : null;
+      const child = childId && blocks[childId];
+      const name = child?.fields?.BACKDROP?.[0] || block.fields?.BACKDROP?.[0];
+      if (name === "MainRoom") mainRoomBackdropBlock = block;
+    }
+    if (block.opcode === "event_broadcast") followupBroadcast = block;
+    transitionBlockId = block.next;
+  }
+  if (!mainRoomBackdropBlock || !followupBroadcast) {
+    throw new Error("Could not locate the original MainRoom transition and follow-up broadcast in " + item.source);
+  }
+
+  const itemsAppearId = broadcastReceivers.get("MainRoom Items appear");
+  if (!itemsAppearId) {
+    throw new Error("Original project has no 'MainRoom Items appear' receivers in " + item.source);
+  }
+  const itemsAppearMenuId = "amandi_mainroom_items_" + item.output.replace(/[^a-z0-9]/gi, "_");
+  blocks[itemsAppearMenuId] = {
+    opcode: "event_broadcast_menu",
+    next: null,
+    parent: followupBroadcast.id || null,
+    inputs: {},
+    fields: { BROADCAST_OPTION: ["MainRoom Items appear", itemsAppearId] },
+    shadow: true,
+    topLevel: false
+  };
+  followupBroadcast.inputs = followupBroadcast.inputs || {};
+  followupBroadcast.inputs.BROADCAST_INPUT = [1, itemsAppearMenuId];
+  console.log("REPAIRED ORIGINAL ROOM BROADCAST: MainRoom Items appear");
+
   const flagHats = Object.values(blocks).filter(block =>
     block.opcode === "event_whenflagclicked" && block.topLevel
   );
