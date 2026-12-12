@@ -25,20 +25,19 @@ const customCss = `
     overflow: hidden !important;
     background: #280185 !important;
   }
-  #app, #app .root, #app .layers {
-    position: relative;
-    width: 100% !important;
-    height: 100% !important;
-    min-width: 100% !important;
-    min-height: 100% !important;
-    background: #280185 !important;
-  }
   #app {
     position: absolute !important;
     inset: 0 !important;
-  }
-  #app .canvas {
+    width: 100vw !important;
+    height: 100vh !important;
+    overflow: hidden !important;
     background: #280185 !important;
+  }
+  /* Let TurboWarp Scaffolding own .layers and renderer canvas geometry.
+     Forcing their dimensions/backgrounds caused the blank-violet stage. */
+  #app .root {
+    width: 100% !important;
+    height: 100% !important;
   }
   #launch { display: none !important; }
 
@@ -346,17 +345,52 @@ const customJs = `
     button.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 4.8c0-.78.84-1.26 1.5-.85l10.4 6.2a1 1 0 010 1.7L8.5 18.05c-.66.4-1.5-.07-1.5-.85z" fill="currentColor"/></svg>';
 
     button.addEventListener('click', () => {
-      if (window.amandiRemoveTitleStatic) window.amandiRemoveTitleStatic();
+      if (button.disabled) return;
       const target = vm.runtime.getSpriteTargetByName('Sprite1');
-      if (!target) return;
-      target.setVisible(false);
-      const threads = vm.runtime.startHats('event_whenthisspriteclicked', {}, target);
-      if (threads && threads.length > 0) {
-        button.disabled = true;
-        button.remove();
-      } else {
-        console.error('[Amandi] Original Play click script could not be started.');
+      if (!target) {
+        if (window.AmandiAndroid && window.AmandiAndroid.onPlayerError) {
+          window.AmandiAndroid.onPlayerError('O botão Play original não foi encontrado nesta fita.');
+        }
+        return;
       }
+
+      // Let the original click script change Start, broadcast "Menu glich",
+      // and hide Sprite1 itself, in its original order.
+      const stage = vm.runtime.getTargetForStage();
+      const initialBackdrop = stage && stage.currentCostume;
+      const threads = vm.runtime.startHats('event_whenthisspriteclicked', {}, target);
+      if (!threads || threads.length === 0) {
+        console.error('[Amandi] Original Play click script did not start.');
+        if (window.AmandiAndroid && window.AmandiAndroid.onPlayerError) {
+          window.AmandiAndroid.onPlayerError('Não foi possível iniciar a fita. Tente tocar novamente.');
+        }
+        return;
+      }
+
+      button.disabled = true;
+      button.style.opacity = '.62';
+      button.setAttribute('aria-label', 'Iniciando a fita');
+      const deadline = performance.now() + 10000;
+      const waitForOriginalTransition = () => {
+        const currentStage = vm.runtime.getTargetForStage();
+        if (currentStage && currentStage.currentCostume !== initialBackdrop) {
+          // Remove title-only static after the original game changes its scene.
+          if (window.amandiRemoveTitleStatic) window.amandiRemoveTitleStatic();
+          button.remove();
+          return;
+        }
+        if (performance.now() >= deadline) {
+          // Leave a usable Play control instead of stranding the player on a
+          // blank violet screen when the original transition did not happen.
+          button.disabled = false;
+          button.style.opacity = '1';
+          button.setAttribute('aria-label', 'Play');
+          console.warn('[Amandi] No original backdrop transition detected after Play.');
+          return;
+        }
+        window.setTimeout(waitForOriginalTransition, 60);
+      };
+      window.setTimeout(waitForOriginalTransition, 60);
     });
 
     document.body.appendChild(button);
@@ -494,9 +528,10 @@ async function packageProject(item) {
   packager.options.packagedRuntime = true;
   packager.options.app.windowTitle = item.title;
   packager.options.compiler.enabled = true;
-  // Expand the Scratch stage to the WebView's full edge-to-edge viewport,
-  // avoiding 4:3 pillarboxing on ultrawide landscape phones.
-  packager.options.resizeMode = "dynamic-resize";
+  // Fill the complete landscape viewport. Stretch is intentional here:
+  // the phone display is wider than the original 4:3 Scratch stage and the
+  // Android collection must not leave side bars.
+  packager.options.resizeMode = "stretch";
 
   // Start the game's original green-flag scripts automatically.
   // The original Play sprite is hidden, and its original click script is
