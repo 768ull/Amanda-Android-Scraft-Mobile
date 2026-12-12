@@ -372,7 +372,56 @@ const customJs = `
     window.setTimeout(poll, 50);
   };
 
+  // Detect the original end-of-tape command on the Stage only.
+  // Tape 1 and 2 finish on "backdrop9"; Tape 3 changes to "the end",
+  // plays its End theme with play-until-done, and only then stops all.
+  // Watching the actual Scratch stop block avoids fixed-length timers.
+  let autoAdvanceScheduled = false;
+  const installEndOfTapeHook = () => {
+    const runtime = vm && vm.runtime;
+    const primitives = runtime && runtime._primitives;
+    const originalStop = primitives && primitives.control_stop;
+    if (typeof originalStop !== 'function') {
+      console.warn('[Amandi] Could not install the end-of-tape hook.');
+      return false;
+    }
+
+    primitives.control_stop = function(args, util) {
+      const target = util && util.target;
+      const stage = runtime.getTargetForStage();
+      const stopAll = args && args.STOP_OPTION === 'all';
+      let backdropName = '';
+      if (stage && stage.sprite && Array.isArray(stage.sprite.costumes)) {
+        const costume = stage.sprite.costumes[stage.currentCostume];
+        backdropName = costume && costume.name ? costume.name : '';
+      }
+
+      const originalTapeEnd = !autoAdvanceScheduled &&
+        stopAll &&
+        target === stage &&
+        !!target.isStage &&
+        (backdropName === 'backdrop9' || backdropName === 'the end');
+
+      const result = originalStop.apply(this, arguments);
+      if (originalTapeEnd) {
+        autoAdvanceScheduled = true;
+        console.info('[Amandi] Original end-of-tape reached on backdrop "' +
+          backdropName + '". Advancing automatically.');
+        // Let the final frame remain visible briefly. Tape 3 reaches this point
+        // only after the original End theme has finished playing.
+        window.setTimeout(() => {
+          if (window.AmandiAndroid && window.AmandiAndroid.onTapeFinished) {
+            window.AmandiAndroid.onTapeFinished();
+          }
+        }, 1400);
+      }
+      return result;
+    };
+    return true;
+  };
+
   vm.runtime.on('PROJECT_LOADED', () => {
+    installEndOfTapeHook();
     waitForSubtitleHooks();
     waitForOriginalStartScripts();
   });
