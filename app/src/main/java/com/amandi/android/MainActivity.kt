@@ -89,15 +89,31 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onPlayerReady() {
             runOnUiThread {
-                val overlay = loadingOverlay ?: return@runOnUiThread
+                val finishLoadingCover = {
+                    // Reveal the game controls only after the temporary blue
+                    // static cover is gone. The Scratch title/game pixels below
+                    // remain completely untouched.
+                    gameWebView?.evaluateJavascript(
+                        "document.getElementById('amandi-external-play')?.style.setProperty('visibility','visible','important');",
+                        null
+                    )
+                    closeButton?.visibility = View.VISIBLE
+                }
+
+                val overlay = loadingOverlay
+                if (overlay == null) {
+                    finishLoadingCover()
+                    return@runOnUiThread
+                }
+
                 overlay.animate()
                     .alpha(0f)
-                    .setDuration(180L)
+                    .setDuration(240L)
                     .withEndAction {
                         overlay.onPause()
                         (overlay.parent as? ViewGroup)?.removeView(overlay)
                         if (loadingOverlay === overlay) loadingOverlay = null
-                        closeButton?.visibility = View.VISIBLE
+                        finishLoadingCover()
                     }
                     .start()
             }
@@ -106,6 +122,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onPlayerError(message: String) {
             runOnUiThread {
+                gameWebView?.evaluateJavascript(
+                    "document.getElementById('amandi-external-play')?.style.setProperty('visibility','visible','important');",
+                    null
+                )
                 closeButton?.visibility = View.VISIBLE
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
             }
