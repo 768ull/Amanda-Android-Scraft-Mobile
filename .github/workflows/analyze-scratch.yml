@@ -1,0 +1,97 @@
+name: Analyze Scratch Projects
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.sb3'
+      - '.github/workflows/analyze-scratch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect all Scratch 3 projects
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, zipfile, glob, os, collections
+
+          def field_values(block):
+              out = []
+              for name, value in (block.get("fields") or {}).items():
+                  if isinstance(value, list) and value:
+                      out.append(f"{name}={value[0]}")
+              return ", ".join(out)
+
+          def inspect(path):
+              print("\\n" + "=" * 88)
+              print("PROJECT:", os.path.basename(path))
+              print("FILE SIZE:", os.path.getsize(path), "bytes")
+              with zipfile.ZipFile(path) as z:
+                  project = json.loads(z.read("project.json").decode("utf-8"))
+                  print("META:", json.dumps(project.get("meta", {}), ensure_ascii=False))
+                  print("EXTENSIONS:", project.get("extensions", []))
+                  targets = project.get("targets", [])
+                  print("TARGET COUNT:", len(targets))
+                  for target in targets:
+                      name = target.get("name", "?")
+                      blocks = target.get("blocks", {}) or {}
+                      counts = collections.Counter(b.get("opcode", "?") for b in blocks.values())
+                      print(f"\\nTARGET: {name!r} stage={target.get('isStage')} blocks={len(blocks)}")
+                      print("SPRITE STATE:", json.dumps({
+                          k: target.get(k) for k in ("x","y","size","direction","visible","currentCostume")
+                      }, ensure_ascii=False))
+                      print("COSTUMES:", [c.get("name") for c in target.get("costumes", [])])
+                      print("SOUNDS:", [s.get("name") for s in target.get("sounds", [])])
+                      print("OPCODE COUNTS:", json.dumps(dict(counts.most_common()), ensure_ascii=False))
+                      keys = set()
+                      broadcasts = set()
+                      for b in blocks.values():
+                          op = b.get("opcode", "")
+                          f = b.get("fields") or {}
+                          if op == "event_whenkeypressed":
+                              v = f.get("KEY_OPTION", ["?"])
+                              keys.add(str(v[0] if isinstance(v, list) else v))
+                          if op == "event_whenbroadcastreceived":
+                              v = f.get("BROADCAST_OPTION", ["?"])
+                              broadcasts.add(str(v[0] if isinstance(v, list) else v))
+                      print("KEY HATS:", sorted(keys))
+                      print("BROADCAST RECEIVERS:", sorted(broadcasts))
+                      roots = [(bid,b) for bid,b in blocks.items() if b.get("topLevel")]
+                      for idx, (bid, root) in enumerate(roots, 1):
+                          label = root.get("opcode", "?")
+                          f = field_values(root)
+                          print(f"\\nSCRIPT {idx}: {label} {f}".rstrip())
+                          chain = []
+                          cur = root
+                          seen = set()
+                          while cur and len(chain) < 32:
+                              cid = next((k for k,v in blocks.items() if v is cur), None)
+                              if cid is None or cid in seen: break
+                              seen.add(cid)
+                              op = cur.get("opcode", "?")
+                              vals = field_values(cur)
+                              chain.append(op + (f" [{vals}]" if vals else ""))
+                              nxt = cur.get("next")
+                              cur = blocks.get(nxt) if nxt else None
+                          for line in chain[1:]:
+                              print("  ->", line)
+                          if cur:
+                              print("  -> ... (continues)")
+              print("\\nEND PROJECT")
+
+          files = sorted(glob.glob("*.sb3"))
+          if len(files) != 3:
+              raise SystemExit(f"Expected exactly 3 .sb3 files, found {len(files)}: {files}")
+          for path in files:
+              inspect(path)
+          PY
