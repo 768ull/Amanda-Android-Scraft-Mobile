@@ -157,13 +157,67 @@ const customJs = `
     let resizeHandler = null;
     let visibilityHandler = null;
 
+    let fallbackCanvas = null;
     const fallbackStatic = () => {
-      canvas.style.background = 'rgba(40, 1, 133, .08)';
-      canvas.style.backgroundImage =
-        'repeating-linear-gradient(0deg, rgba(255,255,255,.16) 0 1px, transparent 2px 4px), ' +
-        'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 180 120%27%3E%3Cfilter id=%27n%27%3E%3CfeTurbulence type=%27fractalNoise%27 baseFrequency=%27.9%27 numOctaves=%272%27 stitchTiles=%27stitch%27/%3E%3C/filter%3E%3Crect width=%27100%25%27 height=%27100%25%27 filter=%27url(%23n)%27/%3E%3C/svg%3E")';
-      canvas.style.backgroundSize = '100% 4px, 180px 120px';
-      canvas.style.opacity = '.58';
+      // Some Android WebViews restrict a second WebGL context while Scratch
+      // already owns one. Use a real animated 2D noise buffer in that case,
+      // not a flat purple fallback.
+      canvas.remove();
+      fallbackCanvas = document.createElement('canvas');
+      fallbackCanvas.id = 'amandi-vhs-title-overlay';
+      fallbackCanvas.setAttribute('aria-hidden', 'true');
+      fallbackCanvas.style.cssText =
+        'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483645;' +
+        'display:block;pointer-events:none;opacity:.72;mix-blend-mode:screen;';
+      document.body.appendChild(fallbackCanvas);
+      const ctx = fallbackCanvas.getContext('2d', { alpha: true });
+      if (!ctx) {
+        fallbackCanvas.style.background =
+          'repeating-linear-gradient(0deg,rgba(255,255,255,.17) 0 1px,transparent 2px 4px)';
+        return;
+      }
+      const noiseWidth = 384;
+      const noiseHeight = 216;
+      fallbackCanvas.width = noiseWidth;
+      fallbackCanvas.height = noiseHeight;
+      const pixels = ctx.createImageData(noiseWidth, noiseHeight);
+      let frame = 0;
+      const drawNoise = () => {
+        if (disposed || document.hidden) return;
+        frame++;
+        const data = pixels.data;
+        for (let y = 0; y < noiseHeight; y++) {
+          const rowSeed = Math.random();
+          const tear = rowSeed > .988;
+          for (let x = 0; x < noiseWidth; x++) {
+            const i = (y * noiseWidth + x) * 4;
+            const grain = Math.random();
+            const speck = grain > .965;
+            const base = grain > .72 ? 180 + Math.floor(grain * 75) : 35 + Math.floor(grain * 105);
+            data[i] = Math.min(255, base + (speck ? 30 : 0));
+            data[i + 1] = Math.min(255, Math.floor(base * .82) + (speck ? 38 : 0));
+            data[i + 2] = Math.min(255, Math.floor(base * 1.12));
+            data[i + 3] = Math.floor((speck ? 120 : 25 + grain * 58) * (tear ? 1.6 : 1));
+          }
+        }
+        ctx.clearRect(0, 0, noiseWidth, noiseHeight);
+        ctx.putImageData(pixels, 0, 0);
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillStyle = 'rgba(220,225,255,.30)';
+        for (let n = 0; n < 5; n++) {
+          if (Math.random() > .58) {
+            const y = Math.random() * noiseHeight;
+            const width = 12 + Math.random() * noiseWidth * .72;
+            ctx.fillRect(Math.random() * (noiseWidth - width), y, width, 1 + Math.random() * 2);
+          }
+        }
+        ctx.fillStyle = 'rgba(8,0,32,.17)';
+        for (let y = 0; y < noiseHeight; y += 3) ctx.fillRect(0, y, noiseWidth, 1);
+        ctx.globalCompositeOperation = 'source-over';
+        animationFrame = window.setTimeout(drawNoise, 85);
+      };
+      drawNoise();
+      window.amandiVhsWebGl = false;
     };
 
     try {
@@ -316,6 +370,11 @@ const customJs = `
       if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
       const current = document.getElementById('amandi-vhs-title-overlay');
       if (current) current.remove();
+      if (fallbackCanvas) {
+        fallbackCanvas.width = 1;
+        fallbackCanvas.height = 1;
+        fallbackCanvas = null;
+      }
       window.amandiVhsWebGl = false;
     };
   };
@@ -462,6 +521,38 @@ async function prepareOriginalProject(sourceBytes, item) {
   if (!projectFile) throw new Error("Missing project.json in " + item.source);
 
   const project = JSON.parse(await projectFile.async("string"));
+
+  if (item.output === "tape1.html") {
+    const inspectTargets = (project.targets || []).filter(target =>
+      target.isStage || target.name === "Sprite1"
+    );
+    for (const target of inspectTargets) {
+      const blocks = target.blocks || {};
+      const scripts = [];
+      for (const [hatId, hat] of Object.entries(blocks)) {
+        if (!hat.topLevel) continue;
+        let id = hatId;
+        const chain = [];
+        const visited = new Set();
+        while (id && !visited.has(id)) {
+          visited.add(id);
+          const block = blocks[id];
+          if (!block) break;
+          const inputs = {};
+          for (const [key, input] of Object.entries(block.inputs || {})) {
+            const ids = Array.isArray(input) ? input.filter(v => typeof v === "string") : [];
+            inputs[key] = ids.map(childId => blocks[childId]
+              ? { opcode: blocks[childId].opcode, fields: blocks[childId].fields }
+              : childId);
+          }
+          chain.push({ opcode: block.opcode, fields: block.fields, inputs });
+          id = block.next;
+        }
+        scripts.push(chain);
+      }
+      console.log("ORIGINAL_FLOW " + target.name + ": " + JSON.stringify(scripts));
+    }
+  }
   const playTarget = (project.targets || []).find(target =>
     !target.isStage && target.name === "Sprite1"
   );
