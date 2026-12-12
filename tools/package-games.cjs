@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Packager = require("@turbowarp/packager");
 const JSZip = require("@turbowarp/jszip");
+const NodeVM = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
 const outputDir = path.join(root, "app", "src", "main", "assets", "games");
@@ -195,7 +196,7 @@ const customJs = `
         'uniform vec2 uResolution;',
         'uniform float uTime;',
         'float hash(vec2 p, float seed){',
-        '  return fract(sin(dot(p + seed, vec2(12.9898,78.233))) * 43758.5453);',
+        '  return fract(sin(dot(p + vec2(seed), vec2(12.9898,78.233))) * 43758.5453);',
         '}',
         'void main(){',
         '  float frame = floor(uTime * 22.0);',
@@ -416,6 +417,10 @@ const customJs = `
   window.addEventListener('pageshow', window.amandiResumeGameAudio);
 })();
 `;
+
+// Fail the packaging step early if the injected browser script contains a syntax error.
+new NodeVM.Script(customJs, { filename: "amandi-player-custom.js" });
+
 
 async function prepareOriginalProject(sourceBytes, item) {
   const zip = await JSZip.loadAsync(sourceBytes);
