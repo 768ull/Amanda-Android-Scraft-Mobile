@@ -1,0 +1,40 @@
+name: Extract Scratch Artwork for App Icon
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/extract-scratch-art.py'
+      - '.github/workflows/extract-scratch-art.yml'
+      - '*.sb3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-artwork:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install image conversion tools
+        run: python -m pip install --disable-pip-version-check pillow cairosvg
+
+      - name: Extract original costumes and build contact sheets
+        run: python scripts/extract-scratch-art.py
+
+      - name: Upload extracted artwork for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: scratch-art-review
+          path: scratch-art-review/
+          if-no-files-found: error
+          retention-days: 14
