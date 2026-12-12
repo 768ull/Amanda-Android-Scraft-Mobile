@@ -9,8 +9,8 @@ android {
         applicationId = "com.amandi.android"
         minSdk = 23
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.0.11"
+        versionCode = 13
+        versionName = "1.0.12"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
