@@ -145,248 +145,127 @@ const customJs = `
   const installTitleStatic = () => {
     if (document.getElementById('amandi-vhs-title-overlay')) return;
 
+    // Use a 2D canvas for the title treatment. The Scratch renderer already
+    // owns a WebGL context; creating another WebGL canvas here can exhaust
+    // mobile WebView GPU contexts and leave the game stage blank after Play.
     const canvas = document.createElement('canvas');
     canvas.id = 'amandi-vhs-title-overlay';
     canvas.setAttribute('aria-hidden', 'true');
     canvas.setAttribute('role', 'presentation');
+    canvas.width = 384;
+    canvas.height = 216;
+    canvas.style.cssText =
+      'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483645;' +
+      'display:block;pointer-events:none;opacity:.72;mix-blend-mode:screen;';
     document.body.appendChild(canvas);
 
-    let gl = null;
-    let animationFrame = 0;
+    const ctx = canvas.getContext('2d', { alpha: true });
     let disposed = false;
-    let resizeHandler = null;
+    let frame = 0;
+    let animationFrame = 0;
+    let timer = 0;
     let visibilityHandler = null;
 
-    let fallbackCanvas = null;
-    let fallbackTimer = 0;
     const fallbackStatic = () => {
-      // Some Android WebViews restrict a second WebGL context while Scratch
-      // already owns one. Use a real animated 2D noise buffer in that case,
-      // not a flat purple fallback.
-      canvas.remove();
-      fallbackCanvas = document.createElement('canvas');
-      fallbackCanvas.id = 'amandi-vhs-title-overlay';
-      fallbackCanvas.setAttribute('aria-hidden', 'true');
-      fallbackCanvas.style.cssText =
-        'position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483645;' +
-        'display:block;pointer-events:none;opacity:.72;mix-blend-mode:screen;';
-      document.body.appendChild(fallbackCanvas);
-      const ctx = fallbackCanvas.getContext('2d', { alpha: true });
-      if (!ctx) {
-        fallbackCanvas.style.background =
-          'repeating-linear-gradient(0deg,rgba(255,255,255,.17) 0 1px,transparent 2px 4px)';
-        return;
-      }
-      const noiseWidth = 384;
-      const noiseHeight = 216;
-      fallbackCanvas.width = noiseWidth;
-      fallbackCanvas.height = noiseHeight;
-      const pixels = ctx.createImageData(noiseWidth, noiseHeight);
-      let frame = 0;
-      const drawNoise = () => {
+      canvas.style.background =
+        'repeating-linear-gradient(0deg,rgba(230,235,255,.22) 0 1px,transparent 2px 4px)';
+      canvas.style.backgroundImage =
+        'repeating-linear-gradient(0deg,rgba(255,255,255,.16) 0 1px,transparent 2px 4px), ' +
+        'repeating-linear-gradient(90deg,rgba(120,130,255,.09) 0 2px,transparent 3px 7px)';
+      canvas.style.backgroundSize = '100% 4px, 7px 100%';
+      canvas.style.opacity = '.68';
+    };
+
+    if (!ctx) {
+      fallbackStatic();
+    } else {
+      const width = canvas.width;
+      const height = canvas.height;
+      const pixels = ctx.createImageData(width, height);
+
+      const draw = () => {
         if (disposed || document.hidden) return;
         frame++;
         const data = pixels.data;
-        for (let y = 0; y < noiseHeight; y++) {
-          const rowSeed = Math.random();
-          const tear = rowSeed > .988;
-          for (let x = 0; x < noiseWidth; x++) {
-            const i = (y * noiseWidth + x) * 4;
-            const grain = Math.random();
-            const speck = grain > .965;
-            const base = grain > .72 ? 180 + Math.floor(grain * 75) : 35 + Math.floor(grain * 105);
-            data[i] = Math.min(255, base + (speck ? 30 : 0));
-            data[i + 1] = Math.min(255, Math.floor(base * .82) + (speck ? 38 : 0));
-            data[i + 2] = Math.min(255, Math.floor(base * 1.12));
-            data[i + 3] = Math.floor((speck ? 120 : 25 + grain * 58) * (tear ? 1.6 : 1));
+
+        // Fine colored tape grain and random white specks.
+        for (let y = 0; y < height; y++) {
+          const rowNoise = Math.random();
+          const tornRow = rowNoise > .988;
+          for (let x = 0; x < width; x++) {
+            const i = (y * width + x) * 4;
+            const n = Math.random();
+            const speck = n > .962;
+            const grain = Math.floor(24 + n * 105);
+            data[i] = Math.min(255, grain + (speck ? 115 : 0));
+            data[i + 1] = Math.min(255, Math.floor(grain * .83) + (speck ? 125 : 0));
+            data[i + 2] = Math.min(255, Math.floor(grain * 1.16) + (speck ? 135 : 0));
+            data[i + 3] = Math.min(175, Math.floor((speck ? 155 : 18 + n * 44) * (tornRow ? 1.45 : 1)));
           }
         }
-        ctx.clearRect(0, 0, noiseWidth, noiseHeight);
+
+        ctx.clearRect(0, 0, width, height);
         ctx.putImageData(pixels, 0, 0);
+
+        // Horizontal tape tracking streaks and occasional broken segments.
         ctx.globalCompositeOperation = 'screen';
-        ctx.fillStyle = 'rgba(220,225,255,.30)';
-        for (let n = 0; n < 5; n++) {
-          if (Math.random() > .58) {
-            const y = Math.random() * noiseHeight;
-            const width = 12 + Math.random() * noiseWidth * .72;
-            ctx.fillRect(Math.random() * (noiseWidth - width), y, width, 1 + Math.random() * 2);
+        for (let n = 0; n < 7; n++) {
+          if (Math.random() > .40) {
+            const y = Math.random() * height;
+            const x = Math.random() * width * .8;
+            const streakWidth = 8 + Math.random() * width * .72;
+            const grad = ctx.createLinearGradient(x, 0, x + streakWidth, 0);
+            grad.addColorStop(0, 'rgba(205,215,255,0)');
+            grad.addColorStop(.25, 'rgba(220,225,255,.55)');
+            grad.addColorStop(.7, 'rgba(165,175,255,.3)');
+            grad.addColorStop(1, 'rgba(205,215,255,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x, y, streakWidth, 1 + Math.random() * 2.5);
           }
         }
-        ctx.fillStyle = 'rgba(8,0,32,.17)';
-        for (let y = 0; y < noiseHeight; y += 3) ctx.fillRect(0, y, noiseWidth, 1);
+
+        // A moving tracking bar and chroma tear near the lower tape edge.
+        const rollY = (frame * 2.7) % height;
+        ctx.fillStyle = 'rgba(190,195,255,.20)';
+        ctx.fillRect(0, rollY, width, 2);
+        if (Math.random() > .72) {
+          const tearY = height * (.82 + Math.random() * .16);
+          ctx.fillStyle = 'rgba(215,220,255,.35)';
+          ctx.fillRect(0, tearY, width * (.18 + Math.random() * .8), 2 + Math.random() * 2);
+        }
+
+        // Fine analog scanlines.
         ctx.globalCompositeOperation = 'source-over';
-        fallbackTimer = window.setTimeout(drawNoise, 85);
+        ctx.fillStyle = 'rgba(3,0,24,.16)';
+        for (let y = 0; y < height; y += 3) ctx.fillRect(0, y, width, 1);
+        ctx.globalCompositeOperation = 'source-over';
+
+        timer = window.setTimeout(() => {
+          animationFrame = window.requestAnimationFrame(draw);
+        }, 85);
       };
-      drawNoise();
+
       visibilityHandler = () => {
         if (document.hidden) {
-          if (fallbackTimer) window.clearTimeout(fallbackTimer);
-          fallbackTimer = 0;
-        } else if (!disposed && !fallbackTimer) {
-          drawNoise();
-        }
-      };
-      document.addEventListener('visibilitychange', visibilityHandler);
-      window.amandiVhsWebGl = false;
-    };
-
-    try {
-      gl = canvas.getContext('webgl', {
-        alpha: true,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        premultipliedAlpha: true,
-        preserveDrawingBuffer: false
-      });
-      if (!gl) throw new Error('WebGL is not available');
-
-      const vertexSource = [
-        'attribute vec2 aPosition;',
-        'varying vec2 vUv;',
-        'void main(){',
-        '  vUv = (aPosition + 1.0) * 0.5;',
-        '  gl_Position = vec4(aPosition, 0.0, 1.0);',
-        '}'
-      ].join('\\n');
-
-      // A WebGL 1.0 port of the two-pass VHS reference shader:
-      // colored tape snow, horizontal smear, scanlines, head-switching noise,
-      // tracking tears and irregular white signal dropouts.
-      const fragmentSource = [
-        'precision highp float;',
-        'varying vec2 vUv;',
-        'uniform vec2 uResolution;',
-        'uniform float uTime;',
-        'float hash(vec2 p, float seed){',
-        '  return fract(sin(dot(p + vec2(seed), vec2(12.9898,78.233))) * 43758.5453);',
-        '}',
-        'void main(){',
-        '  float frame = floor(uTime * 22.0);',
-        '  float row = floor(vUv.y * uResolution.y);',
-        '  float rowNoise = hash(vec2(row, 3.0), frame);',
-        '  float tear = step(0.988, hash(vec2(row, 19.0), frame + 5.0));',
-        '  float jump = (hash(vec2(row, 37.0), frame) - 0.5) * 0.085 * tear;',
-        '  vec2 uv = vec2(clamp(vUv.x + jump, 0.0, 1.0), vUv.y);',
-        '  vec2 pixel = floor(uv * uResolution);',
-        '  float coarse = hash(floor(pixel / 2.0), frame + 1.0);',
-        '  float fine = hash(pixel, frame + 9.0);',
-        '  float dust = step(0.955, fine);',
-        '  float snow = smoothstep(0.70, 1.0, coarse) * 0.40 + dust * 0.85;',
-        '  float chroma = hash(pixel + vec2(4.0, 1.0), frame + 14.0);',
-        '  float streakSeed = hash(vec2(row, 71.0), frame + 2.0);',
-        '  float streak = step(0.984, streakSeed) * (0.3 + 0.7 * hash(vec2(row, 93.0), frame));',
-        '  float streakWidth = step(0.12, hash(vec2(row, 101.0), frame + 3.0));',
-        '  float scan = 0.90 + 0.10 * sin(vUv.y * uResolution.y * 3.14159265);',
-        '  float bottomBand = 1.0 - smoothstep(0.025, 0.13, vUv.y);',
-        '  float headSwitch = step(0.976, hash(vec2(row, 131.0), frame + 11.0)) * bottomBand;',
-        '  float rollingBar = 1.0 - smoothstep(0.0, 0.009, abs(vUv.y - fract(uTime * 0.17)));',
-        '  float fineGrain = (hash(pixel * 1.7, frame + 31.0) - 0.5) * 0.18;',
-        '  vec3 chromaticSnow = vec3(0.62 + 0.25 * chroma, 0.48 + 0.28 * fine, 0.95);',
-        '  vec3 noiseColor = chromaticSnow * (snow + fineGrain);',
-        '  noiseColor += vec3(0.82, 0.86, 1.0) * streak * streakWidth;',
-        '  noiseColor += vec3(0.30, 0.23, 0.65) * (headSwitch * 0.9 + rollingBar * 0.28);',
-        '  float alpha = 0.13 + snow * 0.32 + streak * 0.42 + headSwitch * 0.20 + rollingBar * 0.11;',
-        '  alpha *= scan;',
-        '  gl_FragColor = vec4(clamp(noiseColor, 0.0, 1.0), clamp(alpha, 0.0, 0.68));',
-        '}'
-      ].join('\\n');
-
-      const compile = (type, source) => {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          const message = gl.getShaderInfoLog(shader) || 'unknown shader error';
-          gl.deleteShader(shader);
-          throw new Error(message);
-        }
-        return shader;
-      };
-
-      const vertex = compile(gl.VERTEX_SHADER, vertexSource);
-      const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
-      const program = gl.createProgram();
-      gl.attachShader(program, vertex);
-      gl.attachShader(program, fragment);
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        throw new Error(gl.getProgramInfoLog(program) || 'VHS shader link failed');
-      }
-      gl.deleteShader(vertex);
-      gl.deleteShader(fragment);
-      gl.useProgram(program);
-
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
-        -1, -1, 1, -1, -1, 1, 1, 1
-      ]), gl.STATIC_DRAW);
-      const position = gl.getAttribLocation(program, 'aPosition');
-      gl.enableVertexAttribArray(position);
-      gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-
-      const resolutionLocation = gl.getUniformLocation(program, 'uResolution');
-      const timeLocation = gl.getUniformLocation(program, 'uTime');
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.clearColor(0, 0, 0, 0);
-
-      const resize = () => {
-        if (disposed) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-        const width = Math.max(1, Math.min(1920, Math.floor(window.innerWidth * dpr)));
-        const height = Math.max(1, Math.min(1080, Math.floor(window.innerHeight * dpr)));
-        canvas.width = width;
-        canvas.height = height;
-        gl.viewport(0, 0, width, height);
-        gl.useProgram(program);
-        gl.uniform2f(resolutionLocation, width, height);
-      };
-
-      const draw = (now) => {
-        if (disposed || document.hidden) return;
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.useProgram(program);
-        gl.uniform1f(timeLocation, now / 1000.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        animationFrame = window.requestAnimationFrame(draw);
-      };
-
-      resizeHandler = resize;
-      visibilityHandler = () => {
-        if (disposed) return;
-        if (document.hidden) {
+          if (timer) window.clearTimeout(timer);
           if (animationFrame) window.cancelAnimationFrame(animationFrame);
+          timer = 0;
           animationFrame = 0;
-        } else if (!animationFrame) {
+        } else if (!disposed && !timer && !animationFrame) {
           animationFrame = window.requestAnimationFrame(draw);
         }
       };
-      window.addEventListener('resize', resizeHandler, { passive: true });
       document.addEventListener('visibilitychange', visibilityHandler);
-      resize();
       animationFrame = window.requestAnimationFrame(draw);
-      window.amandiVhsWebGl = true;
-    } catch (error) {
-      console.warn('[Amandi] Falling back to CSS VHS static:', error);
-      fallbackStatic();
     }
 
     window.amandiRemoveTitleStatic = () => {
       disposed = true;
+      if (timer) window.clearTimeout(timer);
       if (animationFrame) window.cancelAnimationFrame(animationFrame);
-      if (fallbackTimer) window.clearTimeout(fallbackTimer);
-      if (resizeHandler) window.removeEventListener('resize', resizeHandler);
       if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
       const current = document.getElementById('amandi-vhs-title-overlay');
       if (current) current.remove();
-      if (fallbackCanvas) {
-        fallbackCanvas.width = 1;
-        fallbackCanvas.height = 1;
-        fallbackCanvas = null;
-      }
-      window.amandiVhsWebGl = false;
     };
   };
 
