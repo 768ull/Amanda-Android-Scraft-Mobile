@@ -128,6 +128,152 @@ const customJs = `
 (() => {
   let playerReadySent = false;
 
+  // All spoken lines are the exact WORDS stored in the original Scratch
+  // text2speech_speakAndWait blocks. Translate those strings literally and
+  // show the subtitle from the instant the generated voice starts to play.
+  const subtitleTranslations = {
+    "Hi everyone!": "Oi, pessoal!",
+    "I’m Amandi!": "Eu sou a Amandi!",
+    "We are going to get apples.": "Vamos pegar maçãs.",
+    "Do you like apples?": "Você gosta de maçãs?",
+    "Great!": "Ótimo!",
+    "Don’t worry": "Não se preocupe.",
+    "It's never bad to try somthing new!": "Nunca é ruim experimentar algo novo!",
+    "It’s never bad to try somthing new!": "Nunca é ruim experimentar algo novo!",
+    "Do you know where the shop is?": "Você sabe onde fica a loja?",
+    "We are at the store": "Estamos na loja.",
+    "And look. There is apples": "E olhe! Tem maçãs.",
+    "Can you say apple?": "Você consegue dizer maçã?",
+    "Great. Now we can make an apple pie": "Ótimo. Agora podemos fazer uma torta de maçã.",
+    "And I’m": "E eu sou...",
+    "Willie": "Willie!",
+    "But I’m Allergic to apples.": "Mas eu sou alérgico a maçãs.",
+    "Baaa": "BÉÉÉ!",
+    "But we don’t even know where the shop is!": "Mas nós nem sabemos onde fica a loja!",
+    "It sure looks crowded": "Parece bem cheio.",
+    "Baa": "BÉÉÉ!",
+    "oh its you. we don't have much time": "Ah, é você. Não temos muito tempo.",
+    "what ever you do don't wa-": "Faça o que fizer, não...",
+    "We are going to get meat for Grandma": "Vamos pegar carne para a vovó.",
+    "but isn't grandma a vegetarian?": "Mas a vovó não é vegetariana?",
+    "what ever willie": "Tanto faz, Willie.",
+    "do you know where the butcher is?": "Você sabe onde fica o açougue?",
+    "hello meat man": "Olá, homem da carne.",
+    "can you tell the meat man what we need": "Pode dizer ao homem da carne o que precisamos?",
+    "Hi everyone!": "Oi, pessoal!",
+    "I’m Amandi!": "Eu sou a Amandi!",
+    "hi woolly": "Oi, Woolly!",
+    "now die": "Agora morra.",
+    "please don't I beg you": "Por favor, não... eu imploro.",
+    "yes": "Sim.",
+    "come on willie": "Vamos, Willie!",
+    "its dark out": "Está escuro lá fora.",
+    "lets, go, home,": "Vamos... para casa.",
+    "OPEN THE DOOR": "ABRA A PORTA!",
+    "Say hello": "Diga olá.",
+    "Yeah!": "Sim!",
+    "That’s right": "Isso mesmo.",
+    "Lets go": "Vamos lá.",
+    "Lets go": "Vamos lá."
+  };
+
+  const subtitleSpeakers = {
+    "Amandi": "AMANDI",
+    "Willie": "WILLIE",
+    "Sprite6": "MAÇÃ",
+    "door": "PORTA"
+  };
+
+  const pendingSubtitleQueue = [];
+  let subtitleToken = 0;
+  let subtitleHooksInstalled = false;
+
+  const installSubtitleHooks = () => {
+    if (subtitleHooksInstalled || !vm || !vm.runtime) return subtitleHooksInstalled;
+    const runtime = vm.runtime;
+    const primitiveName = "text2speech_speakAndWait";
+    const originalSpeak = runtime._primitives && runtime._primitives[primitiveName];
+    const engine = runtime.audioEngine;
+    if (typeof originalSpeak !== "function" || !engine ||
+        typeof engine.decodeSoundPlayer !== "function") {
+      return false;
+    }
+
+    const originalDecode = engine.decodeSoundPlayer;
+    engine.decodeSoundPlayer = function() {
+      const pending = pendingSubtitleQueue[0] || null;
+      const decoded = originalDecode.apply(this, arguments);
+      return Promise.resolve(decoded).then(player => {
+        if (!pending || !player || typeof player.play !== "function") return player;
+        const queueIndex = pendingSubtitleQueue.indexOf(pending);
+        if (queueIndex >= 0) pendingSubtitleQueue.splice(queueIndex, 1);
+
+        const originalPlay = player.play;
+        player.play = function() {
+          if (!pending.started) {
+            pending.started = true;
+            if (window.AmandiAndroid && window.AmandiAndroid.showSubtitle) {
+              window.AmandiAndroid.showSubtitle(
+                pending.speaker,
+                pending.translation,
+                pending.token
+              );
+            }
+          }
+          return originalPlay.apply(this, arguments);
+        };
+        return player;
+      });
+    };
+
+    runtime._primitives[primitiveName] = function(args, util) {
+      const originalText = String(args && args.WORDS !== undefined ? args.WORDS : "").trim();
+      const translation = subtitleTranslations[originalText] || originalText;
+      const targetName = util && util.target && util.target.sprite
+        ? util.target.sprite.name
+        : "";
+      const speaker = subtitleSpeakers[targetName] || targetName || "PERSONAGEM";
+      const pending = {
+        speaker,
+        translation,
+        token: ++subtitleToken,
+        started: false
+      };
+      pendingSubtitleQueue.push(pending);
+
+      let result;
+      try {
+        result = originalSpeak.apply(this, arguments);
+      } catch (error) {
+        const index = pendingSubtitleQueue.indexOf(pending);
+        if (index >= 0) pendingSubtitleQueue.splice(index, 1);
+        throw error;
+      }
+
+      return Promise.resolve(result).finally(() => {
+        const index = pendingSubtitleQueue.indexOf(pending);
+        if (index >= 0) pendingSubtitleQueue.splice(index, 1);
+        if (pending.started && window.AmandiAndroid && window.AmandiAndroid.hideSubtitle) {
+          window.AmandiAndroid.hideSubtitle(pending.token);
+        }
+      });
+    };
+
+    subtitleHooksInstalled = true;
+    console.info("[Amandi] Automatic Portuguese subtitles hooked to Scratch voice playback.");
+    return true;
+  };
+
+  const waitForSubtitleHooks = () => {
+    const startedAt = performance.now();
+    const poll = () => {
+      if (installSubtitleHooks()) return;
+      if (performance.now() - startedAt < 10000) window.setTimeout(poll, 50);
+      else console.warn("[Amandi] text2speech primitive was not available; subtitles could not be attached.");
+    };
+    poll();
+  };
+
   // Keep the Scratch click script, but replace only its artwork with a
   // circular button at the upper-left. The original script still performs
   // Start += 1, broadcasts Transision, and hides Sprite1 itself.
@@ -226,7 +372,10 @@ const customJs = `
     window.setTimeout(poll, 50);
   };
 
-  vm.runtime.on('PROJECT_LOADED', waitForOriginalStartScripts);
+  vm.runtime.on('PROJECT_LOADED', () => {
+    waitForSubtitleHooks();
+    waitForOriginalStartScripts();
+  });
 
   // Pause and resume the same Web Audio context used by Scratch while Android
   // is backgrounded and foregrounded.
