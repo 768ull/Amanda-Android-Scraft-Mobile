@@ -99,7 +99,6 @@ jobs:
             "$UNSIGNED_APK"
           "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
           test -s "${SIGNED_APK}.idsig"
-          cp "${SIGNED_APK}.idsig" output/Amandi-Android-v1.0.0.apk.idsig
           echo "APK signature verification complete; V4 idsig is present."
 
       - name: Upload installable APK and V4 signature
