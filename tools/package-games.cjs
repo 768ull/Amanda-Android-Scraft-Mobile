@@ -180,17 +180,26 @@ async function prepareOriginalProject(sourceBytes, item) {
   const flagHats = Object.values(blocks).filter(block =>
     block.opcode === "event_whenflagclicked" && block.topLevel
   );
-  const playFlagHat = flagHats.find(hat => {
-    const next = hat.next && blocks[hat.next];
-    return next && next.opcode === "looks_show";
-  });
-  if (!playFlagHat) {
-    throw new Error("Could not find the original Play sprite show-on-start block in " + item.source);
+  const showBlocks = [];
+  for (const hat of flagHats) {
+    let blockId = hat.next;
+    const visited = new Set();
+    while (blockId && !visited.has(blockId)) {
+      visited.add(blockId);
+      const block = blocks[blockId];
+      if (!block) break;
+      if (block.opcode === "looks_show") showBlocks.push(block);
+      blockId = block.next;
+    }
+  }
+  if (showBlocks.length !== 1) {
+    throw new Error("Expected one original Play show block in a flag-start chain in " +
+      item.source + ", found " + showBlocks.length);
   }
 
   // Keep the original click handler intact, but do not draw the old Play artwork.
   // The app's circular button calls this exact event hat through Scratch VM startHats().
-  blocks[playFlagHat.next].opcode = "looks_hide";
+  showBlocks[0].opcode = "looks_hide";
   zip.file("project.json", JSON.stringify(project));
 
   const preparedBytes = await zip.generateAsync({
