@@ -24,7 +24,6 @@ const customCss = `
 
   /* Blue-violet VHS static while the local Scratch project is prepared. */
   #loading {
-    display: flex !important;
     position: absolute;
     inset: 0;
     overflow: hidden;
