@@ -40,6 +40,17 @@ class VhsStaticOverlay(context: Context) : GLSurfaceView(context) {
         setBackgroundColor(0xff280185.toInt())
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            // Cap the SurfaceView buffer to 960px wide; SurfaceFlinger scales
+            // it to the full display while keeping the correct aspect ratio.
+            val bufferWidth = min(w, 960)
+            val bufferHeight = max(1, (bufferWidth.toFloat() * h / w).toInt())
+            holder.setFixedSize(bufferWidth, bufferHeight)
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         frameHandler.removeCallbacks(frameTicker)
@@ -51,7 +62,7 @@ class VhsStaticOverlay(context: Context) : GLSurfaceView(context) {
         super.onDetachedFromWindow()
     }
 
-    private class VhsNoiseRenderer : Renderer {
+    private class VhsNoiseRenderer : GLSurfaceView.Renderer {
         private var noiseProgram = 0
         private var compositeProgram = 0
         private var framebuffer = 0
