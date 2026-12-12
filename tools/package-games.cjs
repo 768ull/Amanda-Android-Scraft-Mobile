@@ -632,11 +632,21 @@ async function packageProject(item) {
   if (html.includes("amandi-vhs-title-overlay")) {
     throw new Error("An extra static overlay was found inside the original game in " + item.output);
   }
-  for (const required of ["amandi-external-play", "startHats", "event_whenthisspriteclicked"]) {
-    if (!html.includes(required)) throw new Error("Missing upper-left Play replacement in " + item.output);
+  for (const required of [
+    "amandi-external-play",
+    "startHats",
+    "event_whenthisspriteclicked",
+    "installEndOfTapeHook",
+    "onTapeFinished",
+    "backdrop9",
+    "the end"
+  ]) {
+    if (!html.includes(required)) {
+      throw new Error("Missing expected gameplay/navigation feature " + required + " in " + item.output);
+    }
   }
   console.log("PACKAGED " + item.output + ": " + bytes +
-    " bytes; upper-left Play replacement calls original Scratch click script; tape/VHS preserved; static is loading-only.");
+    " bytes; original Play/tape/VHS mechanics retained; automatic end detection and next-tape navigation included; static is loading-only.");
 }
 
 (async () => {
