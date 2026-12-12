@@ -1,18 +1,14 @@
 package com.amandi.android
 
 import android.app.Activity
-import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,7 +24,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
-import java.util.Random
 
 class MainActivity : Activity() {
     private data class Game(val title: String, val subtitle: String, val asset: String)
@@ -44,6 +39,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureEdgeToEdgeCutout()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -56,6 +52,24 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+    }
+
+    private fun configureEdgeToEdgeCutout() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            val params = window.attributes
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            window.attributes = params
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val params = window.attributes
+            params.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = params
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.decorView.setPadding(0, 0, 0, 0)
     }
 
     @Suppress("DEPRECATION")
@@ -79,6 +93,7 @@ class MainActivity : Activity() {
                     .alpha(0f)
                     .setDuration(180L)
                     .withEndAction {
+                        overlay.onPause()
                         (overlay.parent as? ViewGroup)?.removeView(overlay)
                         if (loadingOverlay === overlay) loadingOverlay = null
                     }
@@ -91,69 +106,6 @@ class MainActivity : Activity() {
             runOnUiThread {
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
             }
-        }
-    }
-
-    /**
-     * Covers WebView's initial white about:blank frame with the same blue-violet
-     * VHS static seen in the reference video. It disappears after the local
-     * Scratch project has loaded and the game player reports readiness.
-     */
-    private inner class VhsStaticOverlay(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val random = Random()
-        private val handler = Handler(Looper.getMainLooper())
-        private val frameTicker = object : Runnable {
-            override fun run() {
-                invalidate()
-                handler.postDelayed(this, 65L)
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            canvas.drawColor(Color.rgb(40, 1, 133))
-            val w = width.toFloat().coerceAtLeast(1f)
-            val h = height.toFloat().coerceAtLeast(1f)
-
-            // Fine, shifting chromatic noise.
-            repeat(1200) {
-                val x = random.nextFloat() * w
-                val y = random.nextFloat() * h
-                val alpha = 12 + random.nextInt(42)
-                val red = 110 + random.nextInt(146)
-                val green = 75 + random.nextInt(150)
-                val blue = 155 + random.nextInt(101)
-                paint.color = Color.argb(alpha, red, green, blue)
-                val size = 1f + random.nextFloat() * 2f
-                canvas.drawRect(x, y, x + size, y + size, paint)
-            }
-
-            // Analog scanlines.
-            var y = 0f
-            while (y < h) {
-                paint.color = Color.argb(22, 0, 0, 12)
-                canvas.drawRect(0f, y, w, y + 1.5f, paint)
-                y += 4f
-            }
-
-            // Brief horizontal tracking streaks.
-            repeat(7) {
-                val lineY = random.nextFloat() * h
-                val lineWidth = w * (0.04f + random.nextFloat() * 0.42f)
-                paint.color = Color.argb(55 + random.nextInt(90), 190, 205, 255)
-                canvas.drawRect(0f, lineY, lineWidth, lineY + 1f + random.nextFloat() * 2f, paint)
-            }
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            handler.post(frameTicker)
-        }
-
-        override fun onDetachedFromWindow() {
-            handler.removeCallbacks(frameTicker)
-            super.onDetachedFromWindow()
         }
     }
 
@@ -294,7 +246,11 @@ class MainActivity : Activity() {
         if (gameLaunchPending) return
         gameLaunchPending = true
         releaseGame()
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(40, 1, 133)) }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(40, 1, 133))
+            fitsSystemWindows = false
+            clipToPadding = false
+        }
         val web = WebView(this).apply {
             setBackgroundColor(Color.rgb(40, 1, 133))
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -379,6 +335,7 @@ class MainActivity : Activity() {
 
     private fun releaseGame() {
         loadingOverlay?.let { overlay ->
+            overlay.onPause()
             (overlay.parent as? ViewGroup)?.removeView(overlay)
             loadingOverlay = null
         }
@@ -392,13 +349,26 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        // Suspend Scratch's shared Web Audio context before the WebView pauses.
+        gameWebView?.evaluateJavascript(
+            "window.amandiPauseGameAudio && window.amandiPauseGameAudio();",
+            null
+        )
+        loadingOverlay?.onPause()
         gameWebView?.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        loadingOverlay?.onResume()
         gameWebView?.onResume()
+        gameWebView?.post {
+            gameWebView?.evaluateJavascript(
+                "window.amandiResumeGameAudio && window.amandiResumeGameAudio();",
+                null
+            )
+        }
         hideSystemBars()
     }
 
