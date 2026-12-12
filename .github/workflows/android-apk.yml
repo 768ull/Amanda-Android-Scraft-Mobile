@@ -38,6 +38,31 @@ jobs:
       - name: Package the original Scratch projects
         run: node tools/package-games.cjs
 
+      - name: Regenerate official launcher icon from original Scratch artwork
+        run: |
+          python -m pip install --disable-pip-version-check --no-input cairosvg pillow
+          python scripts/extract-scratch-art.py
+          python - <<'PY'
+          from io import BytesIO
+          from pathlib import Path
+          import cairosvg
+          from PIL import Image
+          source = Path("scratch-art-review/original-costumes/Amandi_the_Adventurer_mobile_ripoff_V_1.7_DEMO_1/00-Stage/02-Menu.svg")
+          if not source.is_file():
+              raise SystemExit(f"Official menu artwork not found: {source}")
+          rendered = cairosvg.svg2png(url=str(source), output_width=512, output_height=384)
+          artwork = Image.open(BytesIO(rendered)).convert("RGB")
+          icon = Image.new("RGB", (512, 512), (79, 0, 255))
+          icon.paste(artwork, (0, 64))
+          target = Path("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          icon.save(target, format="PNG", optimize=True)
+          # Reopen the file to ensure it is a complete, decodable PNG.
+          with Image.open(target) as check:
+              check.verify()
+          print(f"Generated valid original-art launcher icon: {target} ({target.stat().st_size} bytes)")
+          PY
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
