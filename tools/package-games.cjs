@@ -39,7 +39,7 @@ async function packageProject(item) {
     "#loading, #launch { display: none !important; }",
     "html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }",
     "#app { width: 100%; height: 100%; }"
-  ].join("\\n");
+  ].join("\n");
   const result = await packager.package();
   if (result.type !== "text/html") {
     throw new Error("Unexpected package type for " + item.source + ": " + result.type);
