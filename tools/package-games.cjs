@@ -158,6 +158,7 @@ const customJs = `
     let visibilityHandler = null;
 
     let fallbackCanvas = null;
+    let fallbackTimer = 0;
     const fallbackStatic = () => {
       // Some Android WebViews restrict a second WebGL context while Scratch
       // already owns one. Use a real animated 2D noise buffer in that case,
@@ -214,9 +215,18 @@ const customJs = `
         ctx.fillStyle = 'rgba(8,0,32,.17)';
         for (let y = 0; y < noiseHeight; y += 3) ctx.fillRect(0, y, noiseWidth, 1);
         ctx.globalCompositeOperation = 'source-over';
-        animationFrame = window.setTimeout(drawNoise, 85);
+        fallbackTimer = window.setTimeout(drawNoise, 85);
       };
       drawNoise();
+      visibilityHandler = () => {
+        if (document.hidden) {
+          if (fallbackTimer) window.clearTimeout(fallbackTimer);
+          fallbackTimer = 0;
+        } else if (!disposed && !fallbackTimer) {
+          drawNoise();
+        }
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
       window.amandiVhsWebGl = false;
     };
 
@@ -366,6 +376,7 @@ const customJs = `
     window.amandiRemoveTitleStatic = () => {
       disposed = true;
       if (animationFrame) window.cancelAnimationFrame(animationFrame);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
       if (resizeHandler) window.removeEventListener('resize', resizeHandler);
       if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler);
       const current = document.getElementById('amandi-vhs-title-overlay');
