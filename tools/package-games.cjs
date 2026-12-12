@@ -184,7 +184,7 @@ const customJs = `
         '  vUv = (aPosition + 1.0) * 0.5;',
         '  gl_Position = vec4(aPosition, 0.0, 1.0);',
         '}'
-      ].join('\\n');
+      ].join('\n');
 
       // A WebGL 1.0 port of the two-pass VHS reference shader:
       // colored tape snow, horizontal smear, scanlines, head-switching noise,
@@ -226,7 +226,7 @@ const customJs = `
         '  alpha *= scan;',
         '  gl_FragColor = vec4(clamp(noiseColor, 0.0, 1.0), clamp(alpha, 0.0, 0.68));',
         '}'
-      ].join('\\n');
+      ].join('\n');
 
       const compile = (type, source) => {
         const shader = gl.createShader(type);
