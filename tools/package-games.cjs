@@ -38,6 +38,43 @@ const customCss = `
     height: 100% !important;
   }
 
+  /* Replacement control for the original Scratch Play sprite.
+     It is an Android-friendly floating circle at the same top edge as X. */
+  .amandi-external-play {
+    position: fixed !important;
+    left: 12px !important;
+    top: 10px !important;
+    z-index: 2147483647 !important;
+    width: 42px !important;
+    height: 42px !important;
+    min-width: 42px !important;
+    min-height: 42px !important;
+    margin: 0 !important;
+    padding: 0 0 1px 3px !important;
+    display: grid !important;
+    place-items: center !important;
+    box-sizing: border-box !important;
+    border-radius: 50% !important;
+    border: 1px solid rgba(127,137,154,.58) !important;
+    background: rgba(9,13,22,.90) !important;
+    color: #ffffff !important;
+    font-family: Arial, sans-serif !important;
+    font-size: 23px !important;
+    line-height: 1 !important;
+    font-weight: 700 !important;
+    text-align: center !important;
+    box-shadow: 0 2px 7px rgba(0,0,0,.36) !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    -webkit-tap-highlight-color: transparent !important;
+    user-select: none !important;
+  }
+  .amandi-external-play:active {
+    transform: scale(.94) !important;
+    background: rgba(48,67,100,.96) !important;
+  }
+
   /* VHS noise belongs only to TurboWarp's temporary loading element. */
   #loading {
     position: absolute;
@@ -91,6 +128,51 @@ const customJs = `
 (() => {
   let playerReadySent = false;
 
+  // Keep the Scratch click script, but replace only its artwork with a
+  // circular button at the upper-left. The original script still performs
+  // Start += 1, broadcasts Transision, and hides Sprite1 itself.
+  const installExternalPlay = () => {
+    if (document.getElementById('amandi-external-play')) return true;
+    const target = vm.runtime.getSpriteTargetByName('Sprite1');
+    if (!target) return false;
+
+    // Hide the old in-game Play artwork; the click hat remains intact and is
+    // invoked below through Scratch VM with the same target.
+    target.setVisible(false);
+
+    const button = document.createElement('button');
+    button.id = 'amandi-external-play';
+    button.className = 'amandi-external-play';
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Play');
+    button.setAttribute('title', 'Iniciar o jogo');
+    button.innerHTML = '<span aria-hidden="true">▶</span>';
+
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      const threads = vm.runtime.startHats(
+        'event_whenthisspriteclicked',
+        {},
+        target
+      );
+
+      if (!threads || threads.length === 0) {
+        console.error('[Amandi] The original Scratch Play click script did not start.');
+        button.disabled = false;
+        return;
+      }
+
+      // The original Scratch script now takes over. The Android button is
+      // removed only after it has successfully started that exact click hat.
+      button.disabled = true;
+      button.remove();
+      console.info('[Amandi] Upper-left Play control started the original Scratch Play script.');
+    });
+
+    document.body.appendChild(button);
+    return true;
+  };
+
   // PROJECT_LOADED fires before TurboWarp Packager starts the green-flag
   // scripts. Wait until those original scripts have hidden the door and
   // initialized the tape/VCR before removing the Android loading cover.
@@ -117,6 +199,10 @@ const customJs = `
 
       if (stageInitialised && playInitialised && tapeInitialised &&
           playerInitialised && doorInitialised && minimumCoverTimeElapsed) {
+        if (!installExternalPlay()) {
+          window.setTimeout(poll, 50);
+          return;
+        }
         playerReadySent = true;
         if (window.AmandiAndroid && window.AmandiAndroid.onPlayerReady) {
           window.AmandiAndroid.onPlayerReady();
@@ -345,11 +431,14 @@ async function packageProject(item) {
   for (const required of ["#loading::before", "#loading::after", "Tape 1", "AmandiAndroid"]) {
     if (!html.includes(required)) throw new Error("Missing expected loading/game feature " + required);
   }
-  if (html.includes("amandi-external-play") || html.includes("amandi-vhs-title-overlay")) {
-    throw new Error("An extra in-game Play/static overlay was found in " + item.output);
+  if (html.includes("amandi-vhs-title-overlay")) {
+    throw new Error("An extra static overlay was found inside the original game in " + item.output);
+  }
+  for (const required of ["amandi-external-play", "startHats", "event_whenthisspriteclicked"]) {
+    if (!html.includes(required)) throw new Error("Missing upper-left Play replacement in " + item.output);
   }
   console.log("PACKAGED " + item.output + ": " + bytes +
-    " bytes; original tape/VHS interaction retained; static is loading-only.");
+    " bytes; upper-left Play replacement calls original Scratch click script; tape/VHS preserved; static is loading-only.");
 }
 
 (async () => {
