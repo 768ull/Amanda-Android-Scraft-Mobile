@@ -19,75 +19,70 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Inspect all Scratch 3 projects
+      - name: Inspect original gameplay flow, tape and VCR interactions
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, zipfile, glob, os, collections
+          import json, zipfile, glob, os
 
-          def field_values(block):
-              out = []
-              for name, value in (block.get("fields") or {}).items():
-                  if isinstance(value, list) and value:
-                      out.append(f"{name}={value[0]}")
-              return ", ".join(out)
+          def val(field):
+              if isinstance(field, list) and field:
+                  return field[0]
+              return field
+
+          def describe_block(block):
+              return {
+                  "opcode": block.get("opcode"),
+                  "fields": {k: val(v) for k, v in (block.get("fields") or {}).items()},
+                  "inputs": block.get("inputs") or {},
+                  "next": block.get("next"),
+                  "topLevel": block.get("topLevel", False),
+                  "mutation": block.get("mutation")
+              }
 
           def inspect(path):
-              print("\\n" + "=" * 88)
+              print("\\n" + "=" * 100)
               print("PROJECT:", os.path.basename(path))
-              print("FILE SIZE:", os.path.getsize(path), "bytes")
               with zipfile.ZipFile(path) as z:
                   project = json.loads(z.read("project.json").decode("utf-8"))
-                  print("META:", json.dumps(project.get("meta", {}), ensure_ascii=False))
-                  print("EXTENSIONS:", project.get("extensions", []))
-                  targets = project.get("targets", [])
-                  print("TARGET COUNT:", len(targets))
-                  for target in targets:
-                      name = target.get("name", "?")
-                      blocks = target.get("blocks", {}) or {}
-                      counts = collections.Counter(b.get("opcode", "?") for b in blocks.values())
-                      print(f"\\nTARGET: {name!r} stage={target.get('isStage')} blocks={len(blocks)}")
-                      print("SPRITE STATE:", json.dumps({
-                          k: target.get(k) for k in ("x","y","size","direction","visible","currentCostume")
+              print("STAGE SIZE:", project.get("meta", {}).get("semver"), project.get("meta", {}))
+              targets = project.get("targets", [])
+              for target in targets:
+                  name = target.get("name", "?")
+                  blocks = target.get("blocks", {}) or {}
+                  state = {k: target.get(k) for k in ("isStage","x","y","size","direction","visible","currentCostume","layerOrder")}
+                  print("\\nTARGET:", json.dumps(name), "STATE:", json.dumps(state))
+                  print("COSTUMES:", json.dumps([
+                      {"name": x.get("name"), "assetId": x.get("assetId"), "md5ext": x.get("md5ext"), "rotationCenterX": x.get("rotationCenterX"), "rotationCenterY": x.get("rotationCenterY")}
+                      for x in target.get("costumes", [])
+                  ], ensure_ascii=False))
+                  print("SOUNDS:", json.dumps([x.get("name") for x in target.get("sounds", [])], ensure_ascii=False))
+                  if target.get("isStage"):
+                      print("VARIABLES:", json.dumps({
+                          k: {"name": v[0], "value": v[1]} for k,v in (target.get("variables") or {}).items()
                       }, ensure_ascii=False))
-                      print("COSTUMES:", [c.get("name") for c in target.get("costumes", [])])
-                      print("SOUNDS:", [s.get("name") for s in target.get("sounds", [])])
-                      print("OPCODE COUNTS:", json.dumps(dict(counts.most_common()), ensure_ascii=False))
-                      keys = set()
-                      broadcasts = set()
-                      for b in blocks.values():
-                          op = b.get("opcode", "")
-                          f = b.get("fields") or {}
-                          if op == "event_whenkeypressed":
-                              v = f.get("KEY_OPTION", ["?"])
-                              keys.add(str(v[0] if isinstance(v, list) else v))
-                          if op == "event_whenbroadcastreceived":
-                              v = f.get("BROADCAST_OPTION", ["?"])
-                              broadcasts.add(str(v[0] if isinstance(v, list) else v))
-                      print("KEY HATS:", sorted(keys))
-                      print("BROADCAST RECEIVERS:", sorted(broadcasts))
-                      roots = [(bid,b) for bid,b in blocks.items() if b.get("topLevel")]
-                      for idx, (bid, root) in enumerate(roots, 1):
-                          label = root.get("opcode", "?")
-                          f = field_values(root)
-                          print(f"\\nSCRIPT {idx}: {label} {f}".rstrip())
-                          chain = []
-                          cur = root
-                          seen = set()
-                          while cur and len(chain) < 32:
-                              cid = next((k for k,v in blocks.items() if v is cur), None)
-                              if cid is None or cid in seen: break
-                              seen.add(cid)
-                              op = cur.get("opcode", "?")
-                              vals = field_values(cur)
-                              chain.append(op + (f" [{vals}]" if vals else ""))
-                              nxt = cur.get("next")
-                              cur = blocks.get(nxt) if nxt else None
-                          for line in chain[1:]:
-                              print("  ->", line)
-                          if cur:
-                              print("  -> ... (continues)")
-              print("\\nEND PROJECT")
+
+                  roots = [(bid,b) for bid,b in blocks.items() if b.get("topLevel")]
+                  for idx,(root_id,root) in enumerate(roots,1):
+                      reachable = {}
+                      def walk(block_id, depth=0):
+                          if not block_id or block_id in reachable or block_id not in blocks or depth > 30:
+                              return
+                          block = blocks[block_id]
+                          reachable[block_id] = describe_block(block)
+                          for input_name, input_value in (block.get("inputs") or {}).items():
+                              if isinstance(input_value, list):
+                                  for item in input_value:
+                                      if isinstance(item, str) and item in blocks:
+                                          walk(item, depth+1)
+                          walk(block.get("next"), depth+1)
+                      walk(root_id)
+                      print("SCRIPT_JSON:", json.dumps({
+                          "target": name,
+                          "rootId": root_id,
+                          "rootOpcode": root.get("opcode"),
+                          "blocks": reachable
+                      }, ensure_ascii=False))
 
           files = sorted(glob.glob("*.sb3"))
           if len(files) != 3:
