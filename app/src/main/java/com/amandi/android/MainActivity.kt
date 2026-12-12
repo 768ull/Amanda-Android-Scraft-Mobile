@@ -36,6 +36,10 @@ class MainActivity : Activity() {
     private var gameLaunchPending = false
     private var loadingOverlay: VhsStaticOverlay? = null
     private var closeButton: TextView? = null
+    private var subtitleContainer: LinearLayout? = null
+    private var subtitleSpeakerView: TextView? = null
+    private var subtitleTextView: TextView? = null
+    private var activeSubtitleToken: Long? = null
     private lateinit var assetLoader: WebViewAssetLoader
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +115,31 @@ class MainActivity : Activity() {
                         finishLoadingCover()
                     }
                     .start()
+            }
+        }
+
+        @JavascriptInterface
+        fun showSubtitle(speaker: String, text: String, token: Long) {
+            runOnUiThread {
+                val nameView = subtitleSpeakerView ?: return@runOnUiThread
+                val textView = subtitleTextView ?: return@runOnUiThread
+                val container = subtitleContainer ?: return@runOnUiThread
+                activeSubtitleToken = token
+                nameView.text = speaker.trim().ifEmpty { "PERSONAGEM" }
+                textView.text = text.trim()
+                container.alpha = 1f
+                container.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+                container.bringToFront()
+                closeButton?.bringToFront()
+            }
+        }
+
+        @JavascriptInterface
+        fun hideSubtitle(token: Long) {
+            runOnUiThread {
+                if (activeSubtitleToken != token) return@runOnUiThread
+                activeSubtitleToken = null
+                subtitleContainer?.visibility = View.GONE
             }
         }
 
@@ -324,6 +353,57 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
+        // Native, always-on Portuguese subtitle panel. The Scratch TTS
+        // hook supplies the translated line exactly while its voice is playing.
+        val subtitleName = TextView(this).apply {
+            text = "AMANDI"
+            textSize = 10f
+            setTextColor(Color.rgb(205, 192, 255))
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        val subtitleText = TextView(this).apply {
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            maxLines = 3
+        }
+        val subtitle = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(10), dp(18), dp(11))
+            background = GradientDrawable().apply {
+                setColor(0xE91A1725.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0x887F6CCB.toInt())
+            }
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
+            addView(subtitleName, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            val subtitleTextParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            subtitleTextParams.topMargin = dp(4)
+            addView(subtitleText, subtitleTextParams)
+        }
+        val subtitleWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+        val subtitleParams = FrameLayout.LayoutParams(
+            subtitleWidth, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        )
+        subtitleParams.bottomMargin = dp(18)
+        root.addView(subtitle, subtitleParams)
+        subtitleContainer = subtitle
+        subtitleSpeakerView = subtitleName
+        subtitleTextView = subtitleText
+        activeSubtitleToken = null
+
         val close = TextView(this).apply {
             text = "×"
             textSize = 27f
@@ -357,6 +437,10 @@ class MainActivity : Activity() {
             loadingOverlay = null
         }
         closeButton = null
+        subtitleContainer = null
+        subtitleSpeakerView = null
+        subtitleTextView = null
+        activeSubtitleToken = null
         val old = gameWebView ?: return
         (old.parent as? ViewGroup)?.removeView(old)
         old.stopLoading()
