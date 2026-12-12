@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private var gameWebView: WebView? = null
     private var gameLaunchPending = false
     private var loadingOverlay: VhsStaticOverlay? = null
+    private var closeButton: TextView? = null
     private lateinit var assetLoader: WebViewAssetLoader
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +97,7 @@ class MainActivity : Activity() {
                         overlay.onPause()
                         (overlay.parent as? ViewGroup)?.removeView(overlay)
                         if (loadingOverlay === overlay) loadingOverlay = null
+                        closeButton?.visibility = View.VISIBLE
                     }
                     .start()
             }
@@ -104,6 +106,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun onPlayerError(message: String) {
             runOnUiThread {
+                closeButton?.visibility = View.VISIBLE
                 Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
             }
         }
@@ -112,6 +115,7 @@ class MainActivity : Activity() {
     private fun showMenu() {
         gameLaunchPending = false
         releaseGame()
+        closeButton = null
         val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 11, 18)) }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -324,6 +328,8 @@ class MainActivity : Activity() {
             isFocusable = true
             setOnClickListener { showMenu() }
         }
+        close.visibility = View.INVISIBLE
+        closeButton = close
         val closeParams = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.END)
         closeParams.topMargin = dp(10)
         closeParams.marginEnd = dp(12)
@@ -339,6 +345,7 @@ class MainActivity : Activity() {
             (overlay.parent as? ViewGroup)?.removeView(overlay)
             loadingOverlay = null
         }
+        closeButton = null
         val old = gameWebView ?: return
         (old.parent as? ViewGroup)?.removeView(old)
         old.stopLoading()
