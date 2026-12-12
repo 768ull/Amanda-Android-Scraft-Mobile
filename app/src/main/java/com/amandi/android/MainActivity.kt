@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     )
     private var gameWebView: WebView? = null
     private var gameLaunchPending = false
+    private var activeGameIndex = -1
+    private var autoAdvanceHandled = false
     private var loadingOverlay: VhsStaticOverlay? = null
     private var closeButton: TextView? = null
     private var subtitleContainer: LinearLayout? = null
@@ -140,6 +142,35 @@ class MainActivity : Activity() {
                 if (activeSubtitleToken != token) return@runOnUiThread
                 activeSubtitleToken = null
                 subtitleContainer?.visibility = View.GONE
+            }
+        }
+
+        @JavascriptInterface
+        fun onTapeFinished() {
+            runOnUiThread {
+                if (autoAdvanceHandled || gameWebView == null ||
+                    activeGameIndex !in games.indices) {
+                    return@runOnUiThread
+                }
+
+                autoAdvanceHandled = true
+                gameLaunchPending = false
+                val nextIndex = activeGameIndex + 1
+                if (nextIndex < games.size) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Fita concluída. Iniciando a próxima fita...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    openGame(games[nextIndex])
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Coleção concluída. Voltando ao menu inicial.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    showMenu()
+                }
             }
         }
 
@@ -290,6 +321,13 @@ class MainActivity : Activity() {
         if (gameLaunchPending) return
         gameLaunchPending = true
         releaseGame()
+        activeGameIndex = games.indexOf(game)
+        autoAdvanceHandled = false
+        if (activeGameIndex < 0) {
+            gameLaunchPending = false
+            showMenu()
+            return
+        }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(40, 1, 133))
             fitsSystemWindows = false
@@ -441,6 +479,8 @@ class MainActivity : Activity() {
         subtitleSpeakerView = null
         subtitleTextView = null
         activeSubtitleToken = null
+        activeGameIndex = -1
+        autoAdvanceHandled = true
         val old = gameWebView ?: return
         (old.parent as? ViewGroup)?.removeView(old)
         old.stopLoading()
